@@ -32,8 +32,9 @@ if ($pythonLauncher) {
 }
 if ($LASTEXITCODE -ne 0) { throw 'Не вдалося створити віртуальне середовище Python.' }
 
-$appFiles = @('app.py','requirements.txt','contract_template.md','run_server.py','backup_db.py','restore_db.py','restore_backup.ps1','server_manager.py','open_server_manager.ps1','service_manager.ps1','update_server.ps1')
+$appFiles = @('app.py','requirements.txt','contract_template.md','run_server.py','backup_db.py','restore_db.py','restore_backup.ps1','server_manager.py','server_admin.py','demo_data.py','RentalDesk-panel.cmd','open_server_manager.ps1','service_manager.ps1','update_server.ps1')
 foreach ($name in $appFiles) { Copy-Item -LiteralPath (Join-Path $sourceDir $name) -Destination $installDir -Force }
+Copy-Item -LiteralPath (Join-Path $sourceDir 'rentaldesk') -Destination $installDir -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $sourceDir 'templates') -Destination $installDir -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $sourceDir 'static') -Destination $installDir -Recurse -Force
 New-Item -ItemType Directory -Path $dataDir -Force | Out-Null

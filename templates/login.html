@@ -1,1 +1,15 @@
-{% extends 'base.html' %}{% block title %}Вхід{% endblock %}{% block content %}<section class="auth card"><h1>Вхід до системи</h1><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>Ім’я користувача<input name="username" required autocomplete="username"></label><label>Пароль<input name="password" type="password" required autocomplete="current-password"></label><button>Увійти</button></form></section>{% endblock %}
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf with context %}
+{% block title %}{{ _('Вхід') }}{% endblock %}
+{% block content %}
+<section class="card auth">
+  <img src="{{ url_for('static', filename='icon.svg') }}" alt="" width="56" height="56">
+  <h1>RentalDesk</h1><p>{{ _('Облік оренди техніки') }}</p>
+  <form method="post">
+    {{ csrf() }}
+    <label>{{ _('Ім’я користувача') }}<input name="username" required autocomplete="username" value="{{ username }}" {% if not username %}autofocus{% endif %}></label>
+    <label>{{ _('Пароль') }}<input name="password" type="password" required autocomplete="current-password" {% if username %}autofocus{% endif %}></label>
+    <button class="button">{{ _('Увійти') }}</button>
+  </form>
+</section>
+{% endblock %}

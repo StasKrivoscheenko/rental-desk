@@ -1,1 +1,27 @@
-{% extends 'base.html' %}{% block title %}Користувачі{% endblock %}{% block content %}<div class="heading"><div><h1>Користувачі</h1><p>Керування доступом працівників</p></div><a href="{{ url_for('index') }}">← До оренд</a></div><div class="users-layout"><section class="card"><h2>Додати працівника</h2><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>Ім’я користувача<input name="username" required minlength="3"></label><label>Пароль (щонайменше 10 символів)<input name="password" type="password" required minlength="10"></label><label>Роль<select name="role"><option value="staff">Працівник</option><option value="admin">Адміністратор</option></select></label><button>Додати</button></form></section><section class="card"><h2>Облікові записи</h2>{% for u in users %}<div class="user-row"><div><strong>{{ u.username }}</strong><small>{{ 'Адміністратор' if u.role=='admin' else 'Працівник' }} · {{ 'активний' if u.active else 'вимкнений' }}</small></div>{% if u.id != user.id %}<form method="post" action="{{ url_for('toggle_user',user_id=u.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="secondary">{{ 'Вимкнути' if u.active else 'Увімкнути' }}</button></form>{% endif %}</div>{% endfor %}</section></div>{% endblock %}
+{% extends 'base.html' %}
+{% from '_macros.html' import icon, csrf, avatar with context %}
+{% block title %}{{ _('Користувачі') }}{% endblock %}
+{% block content %}
+<div class="heading"><div><h1>{{ _('Користувачі') }}</h1><p>{{ _('Хто має доступ до програми') }}</p></div></div>
+<div class="split">
+  <section class="card">
+    <h2>{{ _('Додати працівника') }}</h2>
+    <form method="post">
+      {{ csrf() }}
+      <label>{{ _('Ім’я користувача') }}<input name="username" required minlength="3" autocomplete="off"></label>
+      <label>{{ _('Пароль, щонайменше 10 символів') }}<input name="password" type="password" required minlength="10" autocomplete="new-password"></label>
+      <label>{{ _('Роль') }}<select name="role"><option value="staff">{{ _('Працівник') }}</option><option value="admin">{{ _('Адміністратор') }}</option></select></label>
+      <button class="button">{{ _('Додати') }}</button>
+    </form>
+  </section>
+  <section class="card">
+    <h2>{{ _('Облікові записи') }} <span class="count">{{ users|length }}</span></h2>
+    {% for u in users %}
+    <div class="list-row {{ 'off' if not u.active }}" style="--i:{{ [loop.index0, 12]|min }}">
+      <div class="person">{{ avatar(u.username) }}<div><strong>{{ u.username }}</strong><small>{{ _('Адміністратор') if u.role == 'admin' else _('Працівник') }}{% if not u.active %} · {{ _('доступ вимкнено') }}{% endif %}</small></div></div>
+      {% if u.id != user.id %}<div class="row-actions"><a class="button small quiet" href="{{ url_for('users.reset_password', user_id=u.id) }}">{{ _('Новий пароль') }}</a><form method="post" action="{{ url_for('users.toggle', user_id=u.id) }}">{{ csrf() }}<button class="button small quiet">{{ _('Вимкнути') if u.active else _('Увімкнути') }}</button></form></div>{% else %}<div class="row-actions"><small>{{ _('це ви') }}</small><a class="button small quiet" href="{{ url_for('auth.change_password') }}">{{ _('Змінити пароль') }}</a></div>{% endif %}
+    </div>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}

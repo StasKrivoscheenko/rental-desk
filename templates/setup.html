@@ -1,1 +1,15 @@
-{% extends 'base.html' %}{% block title %}Початкове налаштування{% endblock %}{% block content %}<section class="auth card"><h1>Початкове налаштування</h1><p>Створіть перший обліковий запис адміністратора.</p><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>Ім’я користувача<input name="username" required minlength="3" autocomplete="username"></label><label>Пароль<input name="password" type="password" required minlength="10" autocomplete="new-password"></label><button>Створити адміністратора</button></form></section>{% endblock %}
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf with context %}
+{% block title %}{{ _('Початкове налаштування') }}{% endblock %}
+{% block content %}
+<section class="card auth">
+  <img src="{{ url_for('static', filename='icon.svg') }}" alt="" width="56" height="56">
+  <h1>{{ _('Вітаємо в RentalDesk') }}</h1><p>{{ _('Створіть обліковий запис адміністратора') }}</p>
+  <form method="post">
+    {{ csrf() }}
+    <label>{{ _('Ім’я користувача') }}<input name="username" required minlength="3" autocomplete="username" autofocus></label>
+    <label>{{ _('Пароль, щонайменше 10 символів') }}<input name="password" type="password" required minlength="10" autocomplete="new-password"></label>
+    <button class="button">{{ _('Створити адміністратора') }}</button>
+  </form>
+</section>
+{% endblock %}

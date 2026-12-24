@@ -1,5 +1,57 @@
-{% extends 'base.html' %}{% block title %}{{ 'Редагування оренди' if rental and rental.get('id') else 'Нова оренда' }}{% endblock %}{% block content %}<h1>{{ 'Редагування оренди та документів' if rental and rental.get('id') else 'Нова оренда та документи' }}</h1><p>Після збереження оренда з’явиться у спільному реєстрі. Договір та акт можна буде переглянути й роздрукувати окремо.</p><section class="card form-card"><form method="post" action="{{ url_for('edit_rental',rental_id=rental.get('id')) if rental and rental.get('id') else url_for('new_rental') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><h2>Основні дані оренди</h2><div class="grid-form"><label>Номер договору *<input name="contract_no" required placeholder="Наприклад, 25/2026" value="{{ rental.get('contract_no','') if rental else '' }}"></label><label>Клієнт *<input name="customer_name" required value="{{ rental.get('customer_name','') if rental else '' }}"></label><label>Телефон<input name="customer_phone" value="{{ rental.get('customer_phone','') if rental else '' }}"></label><label>Загальна вартість оренди, грн *<input name="price" type="number" min="0" step="0.01" required value="{{ rental.get('price','') if rental else '' }}"></label><label class="wide">Техніка / комплект *<input name="equipment" required value="{{ rental.get('equipment','') if rental else '' }}"></label><label>Дата передачі *<input name="start_date" type="date" required value="{{ rental.get('start_date','') if rental else '' }}"></label><label>Дата повернення *<input name="due_date" type="date" required value="{{ rental.get('due_date','') if rental else '' }}"></label><label class="wide">Внутрішня примітка<textarea name="notes" rows="2">{{ rental.get('notes','') if rental else '' }}</textarea></label></div>
-<h2 class="contract-fields-title">Дані для договору та акта</h2><p class="hint">Номер договору й дати оренди буде підставлено автоматично. Реквізити орендодавця та загальні умови попередньої оренди заповнюються як початкові значення.</p>
-<div class="grid-form"><label>Населений пункт<input name="city" value="{{ defaults.get('city','') }}" placeholder="Наприклад, м. Київ"></label></div>
-{% for title,keys in contract_groups %}<details class="field-group" {% if loop.first %}open{% endif %}><summary>{{ title }}</summary><div class="grid-form group-grid">{% for key in keys %}<label class="{% if key in ['lessor_bank_details','renter_address','equipment_configuration','equipment_condition_detailed','payment_terms','deposit_return_terms','transfer_notes','claims_at_transfer'] %}wide{% endif %}">{{ field_labels.get(key,key.replace('_',' ').title()) }}{% if key in ['lessor_bank_details','renter_address','equipment_configuration','equipment_condition_detailed','payment_terms','deposit_return_terms','transfer_notes','claims_at_transfer'] %}<textarea name="{{ key }}" rows="2">{{ defaults.get(key, '') }}</textarea>{% else %}<input name="{{ key }}" value="{{ defaults.get(key, '') }}">{% endif %}</label>{% endfor %}</div></details>{% endfor %}
-<div class="actions"><button>{{ 'Зберегти зміни' if rental and rental.get('id') else 'Зберегти оренду та створити документи' }}</button><a href="{{ url_for('index') }}">Скасувати</a></div></form></section>{% endblock %}
+{% extends 'base.html' %}
+{% from '_macros.html' import icon, csrf with context %}
+{% set editing = rental.get('id') %}
+{% block title %}{{ _('Договір № {no}', no=rental.contract_no) if editing else _('Нова оренда') }}{% endblock %}
+{% block content %}
+<div class="heading"><div><h1>{{ _('Редагування оренди') if editing else _('Нова оренда') }}</h1><p>{{ _('Договір та акт сформуються з цих даних') }}</p></div></div>
+{% macro field(name, label, value, wide=false, placeholder='') %}
+<label class="{{ 'wide' if wide }}">{{ label }}{% if wide %}<textarea name="{{ name }}" rows="2" placeholder="{{ placeholder }}">{{ value }}</textarea>{% else %}<input name="{{ name }}" value="{{ value }}" placeholder="{{ placeholder }}">{% endif %}</label>
+{% endmacro %}
+<form class="rental-form" data-rental="{{ rental.id if editing }}" method="post" action="{{ url_for('rentals.edit_rental', rental_id=rental.id) if editing else url_for('rentals.new_rental') }}">
+  {{ csrf() }}
+  <section class="card">
+    <h2>{{ _('Основне') }}</h2>
+    <div class="grid-form">
+      <div class="combo"><label>{{ _('Клієнт') }} *<input name="customer_name" required autocomplete="off" placeholder="{{ _('Оберіть зі списку або введіть нового') }}" value="{{ rental.get('customer_name', '') }}"></label>
+        {% if clients %}<button type="button" class="icon-button" data-toggle aria-label="{{ _('Показати всіх клієнтів') }}" tabindex="-1">{{ icon('chevron') }}</button>{% endif %}</div>
+      <div class="combo"><label>{{ _('Телефон') }}<input name="customer_phone" type="tel" autocomplete="off" value="{{ rental.get('customer_phone') or '' }}"></label></div>
+      <div class="field-note client-note wide" data-client role="status" hidden><span></span><button type="button" class="button small quiet"></button></div>
+      <div class="wide">
+        <label>{{ _('Техніка з каталогу') }}<select name="equipment_id">
+          <option value="">{{ _('Вказати вручну') }}</option>
+          {% for i in items %}<option value="{{ i.id }}" {% if i.id == rental.equipment_id %}selected{% endif %}>{{ i.name }}{% if i.inventory_number %} · {{ _('інв. № {no}', no=i.inventory_number) }}{% endif %} · {{ i.daily_price|money }} / {{ _('доба') }}{% if i.current %} · {{ _('зараз в оренді') }}{% endif %}</option>{% endfor %}
+        </select></label>
+        <p class="field-note" data-busy role="status">{% if not items %}{{ _('Каталог порожній.') }} <a href="{{ url_for('equipment.new') }}">{{ _('Додати техніку') }}</a>{% endif %}</p>
+      </div>
+      <label class="wide">{{ _('Назва техніки в договорі') }} *<input name="equipment" required value="{{ rental.get('equipment', '') }}"></label>
+      <label>{{ _('Дата передачі') }} *<input name="start_date" type="date" required value="{{ rental.get('start_date', '') }}"></label>
+      <label>{{ _('Дата повернення') }} *<input name="due_date" type="date" required value="{{ rental.get('due_date', '') }}"></label>
+      <label>{{ _('Номер договору') }} *<input name="contract_no" required placeholder="{{ _('Наприклад, 25/2026') }}" value="{{ rental.get('contract_no', '') }}"></label>
+      <label>{{ _('Загальна вартість, грн') }} *<input name="price" type="number" min="0" step="0.01" required value="{{ '%.2f'|format(rental.price) if rental.price is float else rental.get('price', '') }}"></label>
+      <label class="wide">{{ _('Внутрішня примітка') }}<textarea name="notes" rows="2" placeholder="{{ _('Не потрапляє в документи') }}">{{ rental.get('notes') or '' }}</textarea></label>
+    </div>
+  </section>
+  <section class="card">
+    <h2>{{ _('Для договору та акта') }}</h2>
+    <p>{{ _('Якщо поле порожнє, у документ потрапить підказка з нього або лінія, щоб дописати від руки.') }}{% if not editing %} {{ _('Реквізити й умови перенесено з попереднього договору.') }}{% endif %}</p>
+    <div class="grid-form">{{ field('city', _('Населений пункт'), contract.get('city', ''), placeholder='Київ') }}</div>
+    {% for title, fields in groups %}
+    <details {% if loop.first and not contract.get('lessor_name') %}open{% endif %}>
+      <summary>{{ _(title) }}{{ icon('chevron') }}</summary>
+      <div class="grid-form">
+        {% for key, label in fields.items() %}{{ field(key, _(label), contract.get(key, ''), key in long_fields, _('За добу обчислюється автоматично') if key == 'rent_price' else placeholders.get(key, '')) }}{% endfor %}
+      </div>
+    </details>
+    {% endfor %}
+  </section>
+  <div class="save-bar">
+    <output data-summary></output>
+    <button type="button" class="button small soft" data-apply-price hidden></button>
+    <a class="button quiet" href="{{ url_for('rentals.index') }}">{{ _('Скасувати') }}</a>
+    <button class="button">{{ _('Зберегти зміни') if editing else _('Створити оренду') }}</button>
+  </div>
+</form>
+<script type="application/json" id="catalogue">{{ catalogue|tojson }}</script>
+<script type="application/json" id="clients">{{ clients|tojson }}</script>
+<script src="{{ url_for('static', filename='client-picker.js') }}" defer></script>
+{% endblock %}

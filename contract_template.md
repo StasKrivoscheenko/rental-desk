@@ -1,6 +1,6 @@
 # ДОГОВІР ОРЕНДИ ТЕХНІКИ № {{contract_number}}
 
-м. {{city}}
+{{city}}
 «{{contract_date}}» {{contract_month}} {{contract_year}} року
 
 **{{lessor_name}}**, {{lessor_status}}, код/РНОКПП {{lessor_tax_id}}, в особі {{lessor_representative}}, що діє на підставі {{lessor_basis}}, надалі — **«Орендодавець»**, з однієї сторони,
@@ -100,7 +100,7 @@
 
 6.2. Разом із технікою передаються:
 
-{{equipment комплектation}}
+{{equipment_configuration}}
 
 6.3. Під час повернення Сторони здійснюють огляд техніки та фіксують її стан.
 
@@ -169,7 +169,7 @@
 
 до Договору оренди техніки № {{contract_number}}
 
-м. {{city}}
+{{city}}
 «{{transfer_date}}» {{transfer_month}} {{transfer_year}} року
 
 Орендодавець **{{lessor_name}}** передав, а Орендар **{{renter_name}}** прийняв техніку:

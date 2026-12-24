@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import icon, csrf with context %}
+{% block title %}{{ editing.name if editing else _('Нова техніка') }}{% endblock %}
+{% macro amount(value) %}{{ '%.2f'|format(value) if value is float else value }}{% endmacro %}
+{% block content %}
+<div class="heading"><div><h1>{{ _('Редагування техніки') if editing else _('Нова техніка') }}</h1><p>{{ _('Характеристики підставляться в договір та акт') }}</p></div></div>
+<form class="equipment-form" method="post">
+  {{ csrf() }}
+  <section class="card">
+    <h2>{{ _('Назва та ціна') }}</h2>
+    <div class="grid-form">
+      <label class="wide">{{ _('Назва') }} *<input name="name" required placeholder="{{ _('Наприклад, Міні-екскаватор JCB 8018') }}" value="{{ item.get('name', '') }}"></label>
+      <label>{{ _('Ціна оренди за добу, грн') }} *<input name="daily_price" type="number" min="0" step="0.01" required value="{{ amount(item.get('daily_price', '')) }}"></label>
+      <label>{{ _('Вартість техніки, грн') }}<input name="value" type="number" min="0" step="0.01" value="{{ amount(item.get('value', '')) }}"></label>
+      <label>{{ _('Стан') }}<select name="status">{% for key, label in conditions.items() %}<option value="{{ key }}" {% if item.get('status') == key %}selected{% endif %}>{{ _(label) }}</option>{% endfor %}</select></label>
+    </div>
+  </section>
+  <section class="card">
+    <h2>{{ _('Характеристики') }}</h2>
+    <div class="grid-form">
+      {% for key, label in [('type', _('Тип / категорія')), ('brand', _('Марка')), ('model', _('Модель')), ('year', _('Рік випуску')), ('serial_number', _('Серійний номер')), ('inventory_number', _('Інвентарний номер'))] %}
+      <label>{{ label }}<input name="{{ key }}" value="{{ item.get(key, '') }}"></label>
+      {% endfor %}
+      <label class="wide">{{ _('Технічний стан коротко') }}<input name="condition" placeholder="Справний" value="{{ item.get('condition', '') }}"></label>
+      <label class="wide">{{ _('Детальний опис стану') }}<textarea name="condition_detailed" rows="2" placeholder="{{ _('Подряпини, знос, особливості') }}">{{ item.get('condition_detailed', '') }}</textarea></label>
+      <label class="wide">{{ _('Комплектація') }}<textarea name="configuration" rows="2" placeholder="{{ _('Що передається разом із технікою') }}">{{ item.get('configuration', '') }}</textarea></label>
+      <label class="wide">{{ _('Внутрішня примітка') }}<textarea name="notes" rows="2" placeholder="{{ _('Не потрапляє в документи') }}">{{ item.get('notes', '') }}</textarea></label>
+    </div>
+  </section>
+  <div class="save-bar"><output></output><a class="button quiet" href="{{ url_for('equipment.index') }}">{{ _('Скасувати') }}</a><button class="button">{{ _('Зберегти зміни') if editing else _('Додати техніку') }}</button></div>
+</form>
+{% endblock %}

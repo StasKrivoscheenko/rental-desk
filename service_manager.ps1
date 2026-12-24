@@ -16,6 +16,14 @@ if (-not (Test-Path -LiteralPath $configPath) -or -not (Test-Path -LiteralPath $
     throw 'Не знайдено встановлення RentalDesk. Перевірте папку програми та C:\ProgramData\RentalDesk\config.json.'
 }
 
+# Без автозапуску завдання вимкнене, а вимкнене завдання Windows не запускає: вмикаємо його на час запуску.
+function Start-RentalServer {
+    Enable-ScheduledTask -TaskName $serverTask | Out-Null
+    Start-ScheduledTask -TaskName $serverTask
+    $current = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+    if (-not $current.auto_start) { Disable-ScheduledTask -TaskName $serverTask | Out-Null }
+}
+
 function Show-Menu {
     Clear-Host
     $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
@@ -38,8 +46,8 @@ do {
     Show-Menu
     $choice = Read-Host 'Оберіть дію'
     switch ($choice) {
-        '1' { Start-ScheduledTask -TaskName $serverTask; Write-Host 'Команду запуску надіслано.' -ForegroundColor Green; Start-Sleep -Seconds 1 }
-        '2' { Stop-ScheduledTask -TaskName $serverTask -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2; Start-ScheduledTask -TaskName $serverTask; Write-Host 'Сервер перезапускається.' -ForegroundColor Green; Start-Sleep -Seconds 1 }
+        '1' { Start-RentalServer; Write-Host 'Команду запуску надіслано.' -ForegroundColor Green; Start-Sleep -Seconds 1 }
+        '2' { Stop-ScheduledTask -TaskName $serverTask -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2; Start-RentalServer; Write-Host 'Сервер перезапускається.' -ForegroundColor Green; Start-Sleep -Seconds 1 }
         '3' { Stop-ScheduledTask -TaskName $serverTask -ErrorAction SilentlyContinue; Write-Host 'Сервер зупинено.' -ForegroundColor Yellow; Start-Sleep -Seconds 1 }
         '4' {
             & $python (Join-Path $installDir 'backup_db.py') --config $configPath --label manual
@@ -63,7 +71,7 @@ do {
             Register-ScheduledTask -TaskName $backupTask -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description "Daily SQLite backup of RentalDesk at $($config.backup_time)" -Force | Out-Null
             $addressFile = Join-Path $config.data_dir 'SERVER-ADDRESS.txt'
             @("Адреса для працівників: $($config.public_url)", "Початкове налаштування адміністратора: $($config.public_url)/setup", "Планова резервна копія: щодня о $($config.backup_time)", "Папка резервних копій: $($config.backup_dir)") | Set-Content -LiteralPath $addressFile -Encoding UTF8
-            Stop-ScheduledTask -TaskName $serverTask -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2; Start-ScheduledTask -TaskName $serverTask
+            Stop-ScheduledTask -TaskName $serverTask -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2; Start-RentalServer
             Write-Host "Розклад оновлено: щодня о $($config.backup_time)." -ForegroundColor Green; Start-Sleep -Seconds 2
         }
         '6' { $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json; Start-Process $config.public_url }

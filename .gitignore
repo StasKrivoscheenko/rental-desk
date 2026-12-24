@@ -7,3 +7,4 @@ backups/
 logs/
 *.log
 config.json
+previous-version/

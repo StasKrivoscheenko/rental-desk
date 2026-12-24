@@ -1,1 +1,5 @@
-{% extends 'base.html' %}{% block title %}Помилка {{ code }}{% endblock %}{% block content %}<section class="card"><h1>Помилка {{ code }}</h1><p>{{ message }}</p><a href="{{ url_for('index') if user else url_for('login') }}">Повернутися</a></section>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}{{ _('Помилка') }} {{ code }}{% endblock %}
+{% block content %}
+<div class="empty"><b class="error-code">{{ code }}</b><h2>{{ message }}</h2><a class="button quiet" href="{{ url_for('rentals.index') if user else url_for('auth.login') }}">{{ _('Повернутися') }}</a></div>
+{% endblock %}

@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import icon, csrf with context %}
+{% block title %}{{ _('Техніка') }}{% endblock %}
+{% block content %}
+<div class="heading">
+  <h1>{{ _('Техніка') }}</h1>
+  <a class="button" href="{{ url_for('equipment.new') }}">{{ icon('plus') }}{{ _('Додати техніку') }}</a>
+</div>
+
+<nav class="filters" aria-label="{{ _('Фільтр за станом') }}">
+  {% for key, label in [('all', N_('Уся'))] + state_labels.items()|list %}
+  <a class="filter {{ key }}" href="{{ url_for('equipment.index', q=query or none, state=key if key != 'all' else none) }}" {% if state_filter == key %}aria-current="true"{% endif %}><b>{{ counts[key] }}</b><span>{{ _(label) }}</span></a>
+  {% endfor %}
+</nav>
+
+<form class="toolbar" method="get" action="{{ url_for('equipment.index') }}">
+  {% if state_filter != 'all' %}<input type="hidden" name="state" value="{{ state_filter }}">{% endif %}
+  <label class="search">{{ icon('search') }}<input type="search" name="q" value="{{ query }}" placeholder="{{ _('Назва, марка, модель або номер') }}" aria-label="{{ _('Пошук техніки') }}"></label>
+  <button class="button quiet">{{ _('Знайти') }}</button>
+  {% if query or state_filter != 'all' %}<a class="text-link" href="{{ url_for('equipment.index') }}">{{ _('Скинути') }}</a>{% endif %}
+</form>
+
+{% if items %}
+<div class="table-wrap">
+<table class="stacking">
+  <thead><tr><th>{{ _('Техніка') }}</th><th>{{ _('Номери') }}</th><th>{{ _('Ціна') }}</th><th>{{ _('Стан') }}</th><th><span class="sr-only">{{ _('Дії') }}</span></th></tr></thead>
+  <tbody>
+  {% for i in items %}
+  <tr style="--i:{{ [loop.index0, 12]|min }}">
+    <td><strong>{{ i.name }}</strong><small>{{ [i.type, i.brand, i.model, i.year]|select|join(' · ') }}</small></td>
+    <td>{% if i.inventory_number %}<span>{{ _('інв. № {no}', no=i.inventory_number) }}</span>{% endif %}{% if i.serial_number %}<small>{{ _('серійний {no}', no=i.serial_number) }}</small>{% endif %}</td>
+    <td class="number"><strong>{{ i.daily_price|money }}</strong> / {{ _('доба') }}{% if i.value %}<small>{{ _('вартість {sum}', sum=i.value|money) }}</small>{% endif %}</td>
+    <td><span class="badge {{ i.state }}">{{ _(state_labels[i.state]) }}</span>
+      {% if i.current %}<small>{{ _('{name}, до {date}', name=i.current.customer_name, date=i.current.due_date|localdate) }}</small>{% elif i.next %}<small>{{ _('заброньовано з {date}', date=i.next.start_date|localdate) }}</small>{% endif %}</td>
+    <td><div class="row-actions">
+      {% if i.status == 'ready' %}<a class="button small soft" href="{{ url_for('rentals.new_rental', equipment_id=i.id) }}">{{ _('Забронювати') if i.current else _('Здати') }}</a>{% endif %}
+      <a class="icon-button" href="{{ url_for('equipment.edit', equipment_id=i.id) }}" title="{{ _('Редагувати') }}" aria-label="{{ _('Редагувати') }}: {{ i.name }}">{{ icon('edit') }}</a>
+      {% if user.role == 'admin' %}
+      <form method="post" action="{{ url_for('equipment.delete', equipment_id=i.id) }}" data-confirm="{{ _('{name} зникне з каталогу.', name=i.name) }}" data-confirm-title="{{ _('Видалити техніку?') }}" data-confirm-action="{{ _('Видалити') }}" data-danger>{{ csrf() }}<button class="icon-button danger" title="{{ _('Видалити') }}" aria-label="{{ _('Видалити') }}: {{ i.name }}">{{ icon('trash') }}</button></form>
+      {% endif %}
+    </div></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% elif query or state_filter != 'all' %}
+<div class="empty">{{ icon('search') }}<h2>{{ _('Нічого не знайдено') }}</h2><p>{{ _('Спробуйте інший запит або приберіть фільтр.') }}</p><a class="button quiet" href="{{ url_for('equipment.index') }}">{{ _('Показати всю техніку') }}</a></div>
+{% else %}
+<div class="empty">{{ icon('equipment') }}<h2>{{ _('Каталог поки порожній') }}</h2><p>{{ _('Додайте техніку один раз, і її характеристики та ціна самі підставлятимуться в договори.') }}</p><a class="button" href="{{ url_for('equipment.new') }}">{{ icon('plus') }}{{ _('Додати техніку') }}</a></div>
+{% endif %}
+{% endblock %}

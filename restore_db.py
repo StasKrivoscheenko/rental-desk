@@ -27,6 +27,12 @@ def restore(config_path, backup_path):
         current.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     shutil.copy2(backup, temp)
     check_database(temp)
+    with closing(sqlite3.connect(temp)) as restored:
+        # Old sign-ins stored in the copy must not come back to life.
+        restored.execute("DELETE FROM auth_sessions")
+        restored.commit()
+    for suffix in ("-wal", "-shm"):
+        Path(str(temp) + suffix).unlink(missing_ok=True)
     for suffix in ("-wal", "-shm"):
         Path(str(database) + suffix).unlink(missing_ok=True)
     temp.replace(database)

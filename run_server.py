@@ -21,6 +21,7 @@ def main():
     os.environ["RENTAL_DB"] = config["database"]
     os.environ["SECRET_KEY"] = config["secret_key"]
     os.environ["RENTAL_CONFIG"] = str(Path(args.config).resolve())
+    os.environ["RENTAL_LANGUAGE"] = config.get("language", "uk")
     from waitress import serve
     from app import app, init_db
     app.config["RENTAL_BACKUP_DIR"] = config["backup_dir"]

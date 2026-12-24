@@ -28,14 +28,22 @@ if ($confirm -cne 'RESTORE') { Write-Host 'Відновлення скасова
 $installDir = $PSScriptRoot
 $venvPython = Join-Path $installDir '.venv\Scripts\python.exe'
 $serverTask = 'RentalDesk Server'
+
+# Без автозапуску завдання вимкнене, а вимкнене завдання Windows не запускає: вмикаємо його на час запуску.
+function Start-RentalServer {
+    Enable-ScheduledTask -TaskName $serverTask | Out-Null
+    Start-ScheduledTask -TaskName $serverTask
+    $current = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+    if (-not $current.auto_start) { Disable-ScheduledTask -TaskName $serverTask | Out-Null }
+}
 Stop-ScheduledTask -TaskName $serverTask -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2
 try {
-    & $venvPython (Join-Path $installDir 'backup_db.py') --config $configPath
+    & $venvPython (Join-Path $installDir 'backup_db.py') --config $configPath --label before_restore --no-prune
     if ($LASTEXITCODE -ne 0) { throw 'Не вдалося створити копію поточної бази; відновлення зупинено.' }
     & $venvPython (Join-Path $installDir 'restore_db.py') --config $configPath --backup $selected.FullName
     if ($LASTEXITCODE -ne 0) { throw 'Відновлення не завершилося. Поточна база та її резервна копія збережені.' }
     Write-Host 'Базу відновлено. Перевірте оренди у програмі.' -ForegroundColor Green
 } finally {
-    Start-ScheduledTask -TaskName $serverTask -ErrorAction SilentlyContinue
+    Start-RentalServer
 }

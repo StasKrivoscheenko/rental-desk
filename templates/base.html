@@ -1,10 +1,47 @@
-<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% block title %}Облік оренди{% endblock %}</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head><body>
-<header><a class="brand" href="{{ url_for('index') if user else url_for('login') }}">Облік оренди</a>{% if user %}<nav class="main-nav"><a href="{{ url_for('index') }}">Оренди</a><a href="{{ url_for('clients') }}">Клієнти</a>{% if user.role=='admin' %}<a href="{{ url_for('service') }}">Сервіс</a><a href="{{ url_for('users') }}">Користувачі</a>{% endif %}<span class="nav-user">{{ user.username }}{% if user.role=='admin' %} · адміністратор{% endif %}</span><form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="link">Вийти</button></form></nav>{% endif %}</header><main>
-{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endwith %}{% block content %}{% endblock %}</main>{% if user %}<script>
-const csrfToken={{ csrf_token|tojson }};const pingUrl={{ url_for('session_ping')|tojson }};const closingUrl={{ url_for('session_closing')|tojson }};
-function sessionPing(){fetch(pingUrl,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf_token:csrfToken}),credentials:'same-origin'}).catch(()=>{});}
-let navigatingInsideApp=false;
-document.addEventListener('click',event=>{const link=event.target.closest('a[href]');if(link&&link.target!=='_blank'){try{navigatingInsideApp=new URL(link.href,location.href).origin===location.origin;}catch(_){}}},true);
-document.addEventListener('submit',event=>{if(event.target.target!=='_blank'){try{navigatingInsideApp=new URL(event.target.action,location.href).origin===location.origin;}catch(_){}}},true);
-setInterval(sessionPing,3000);window.addEventListener('pagehide',()=>{if(!navigatingInsideApp)navigator.sendBeacon(closingUrl,new URLSearchParams({csrf_token:csrfToken}));});window.addEventListener('pageshow',event=>{navigatingInsideApp=false;if(event.persisted)sessionPing();});
-</script>{% endif %}</body></html>
+{% from '_macros.html' import icon, csrf, language_switch with context %}
+<!doctype html>
+<html lang="{{ current_language() }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block title %}{{ _('Оренди') }}{% endblock %} · RentalDesk</title>
+  <link rel="icon" href="{{ url_for('static', filename='icon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  {% if user %}<script src="{{ url_for('static', filename='session.js') }}" defer data-csrf="{{ csrf_token }}" data-ping="{{ url_for('auth.session_ping') }}" data-closing="{{ url_for('auth.session_closing') }}" data-login="{{ url_for('auth.login') }}" data-ended="{{ _('Сеанс завершено. Скопіюйте незбережені дані та увійдіть знову.') }}" data-enter="{{ _('Увійти') }}"></script>{% endif %}
+</head>
+<body class="{{ 'with-sidebar' if user else 'signed-out' }}">
+{% if user %}
+{% set section = (request.endpoint or '').split('.')[0] %}
+<aside class="sidebar">
+  <a class="brand" href="{{ url_for('rentals.index') }}"><img src="{{ url_for('static', filename='icon.svg') }}" alt="" width="36" height="36"><span>RentalDesk</span></a>
+  <nav aria-label="{{ _('Головне меню') }}">
+    {% set links = [('rentals', _('Оренди')), ('equipment', _('Техніка')), ('clients', _('Клієнти'))] + ([('service', _('Сервіс')), ('users', _('Користувачі'))] if user.role == 'admin' else []) %}
+    {% for name, label in links %}
+    <a href="{{ url_for(name ~ '.index') }}" title="{{ label }}" {% if section == name %}aria-current="page"{% endif %}>{{ icon(name) }}<span>{{ label }}</span></a>
+    {% endfor %}
+  </nav>
+  {{ language_switch() }}
+  <div class="account">
+    <div class="account-name"><strong>{{ user.username }}</strong><small>{{ _('Адміністратор') if user.role == 'admin' else _('Працівник') }}</small></div>
+    <a class="icon-button {{ 'wide-only' if user.role == 'admin' }}" href="{{ url_for('auth.change_password') }}" title="{{ _('Змінити пароль') }}" aria-label="{{ _('Змінити пароль') }}">{{ icon('lock') }}</a>
+    <form method="post" action="{{ url_for('auth.logout') }}">{{ csrf() }}<button class="icon-button" title="{{ _('Вийти') }}" aria-label="{{ _('Вийти') }}">{{ icon('exit') }}</button></form>
+  </div>
+</aside>
+{% endif %}
+<main>{% block content %}{% endblock %}
+  <footer>{{ language_switch() }}</footer>
+</main>
+<div class="toasts" role="status">
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+  <div class="toast {{ category }}"><span>{{ message }}</span><button type="button" class="icon-button" data-dismiss aria-label="{{ _('Закрити повідомлення') }}">{{ icon('close') }}</button></div>
+  {% endfor %}
+</div>
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title"></h2>
+  <p></p>
+  <div class="dialog-actions"><button type="button" class="button quiet" data-cancel>{{ _('Скасувати') }}</button><button type="button" class="button" data-accept></button></div>
+</dialog>
+<script type="application/json" id="i18n">{{ js_messages()|tojson }}</script>
+</body>
+</html>

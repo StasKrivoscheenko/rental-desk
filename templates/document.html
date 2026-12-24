@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="{{ 'uk' if download else current_language() }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ titles[document_type] }} № {{ rental.contract_no }}</title>
+<style>
+body{font:12pt/1.4 'Times New Roman',serif;color:#111;margin:0;background:#eef4f2}
+.paper{max-width:850px;margin:28px auto;padding:48px 56px;background:#fff;border-radius:6px;box-shadow:0 12px 40px #25393b1a;box-sizing:border-box;overflow-wrap:anywhere}
+h1{text-align:center;font-size:16pt;margin-top:0}h2{font-size:13pt;margin-top:22px}h3{font-size:12pt}p{margin:8px 0}ul{padding-left:28px}li{margin:4px 0}
+.bar{position:sticky;top:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 20px;background:#ffffffe6;backdrop-filter:blur(10px);border-bottom:1px solid #dbe6e3;font:600 14px 'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif}
+.bar a,.bar button{padding:9px 14px;border:0;border-radius:10px;background:#e4efec;color:#25393b;font:inherit;text-decoration:none;cursor:pointer;transition:background .2s}
+.bar a:hover{background:#d3e6e1}.bar [aria-current]{background:#e6e1f5;color:#4f437c}.bar button{background:#33756c;color:#fff}.bar button:hover{background:#2a635b}.bar .push{margin-left:auto}
+.bar :focus-visible{outline:3px solid #8cc5ba;outline-offset:2px}
+.session-ended{position:fixed;inset:auto 16px 16px;padding:14px 18px;border-radius:12px;background:#fbe4e7;color:#8c3340;font:600 14px 'Segoe UI',system-ui,sans-serif}.session-ended a{color:inherit}
+@media(max-width:600px){.paper{margin:0;padding:24px 18px;border-radius:0}.bar .push{margin-left:0}}
+@page{margin:16mm 18mm}
+@media print{body{background:#fff}.paper{max-width:none;margin:0;padding:0;box-shadow:none}.bar,.session-ended{display:none}h2,h3{break-after:avoid}p,li{orphans:3;widows:3}}
+</style>
+{% if not download %}<script src="{{ url_for('static', filename='session.js') }}" defer data-csrf="{{ csrf_token }}" data-ping="{{ url_for('auth.session_ping') }}" data-closing="{{ url_for('auth.session_closing') }}" data-login="{{ url_for('auth.login') }}" data-ended="{{ _('Сеанс завершено. Скопіюйте незбережені дані та увійдіть знову.') }}" data-enter="{{ _('Увійти') }}"></script>{% endif %}
+</head>
+<body>
+{% if not download %}
+<div class="bar">
+  <a href="{{ url_for('rentals.index') }}">← {{ _('До оренд') }}</a>
+  {% for type, label in [('contract', _('Договір')), ('act', _('Акт'))] %}<a href="{{ url_for('rentals.rental_document', rental_id=rental.id, document_type=type) }}" {% if type == document_type %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  <a class="push" data-download href="?download=1">{{ _('Завантажити HTML') }}</a>
+  <button type="button" onclick="window.print()">{{ _('Друк або PDF') }}</button>
+</div>
+{% endif %}
+<article class="paper" lang="uk">{{ body|safe }}</article>
+</body>
+</html>

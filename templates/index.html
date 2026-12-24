@@ -1,3 +1,62 @@
-{% extends 'base.html' %}{% block title %}Оренди{% endblock %}{% block content %}<div class="heading"><div><h1>Оренди</h1><p>Спільний реєстр оренд для працівників підприємства</p></div><a class="button" href="{{ url_for('new_rental') }}">＋ Нова оренда</a></div><section class="stats"><div><b>{{ active_count }}</b><span>Активні</span></div><div class="red"><b>{{ overdue }}</b><span>Прострочені</span></div><div class="amber"><b>{{ due_today }}</b><span>Повернути сьогодні</span></div></section>
-<form class="filters" method="get" action="{{ url_for('index') }}"><label>Пошук за договором, клієнтом або технікою<input name="q" value="{{ query }}" placeholder="Введіть номер або назву"></label><label>Статус<select name="status"><option value="all" {% if status_filter=='all' %}selected{% endif %}>Усі оренди</option><option value="active" {% if status_filter=='active' %}selected{% endif %}>В оренді</option><option value="overdue" {% if status_filter=='overdue' %}selected{% endif %}>Прострочені</option><option value="due_today" {% if status_filter=='due_today' %}selected{% endif %}>Повернути сьогодні</option><option value="returned" {% if status_filter=='returned' %}selected{% endif %}>Повернуті</option></select></label><button>Знайти</button><a href="{{ url_for('index') }}">Скинути</a><a class="button export-button" href="{{ url_for('export_rentals', q=query, status=status_filter) }}">⇩ Експорт CSV</a></form>
-<div class="table-wrap"><table><thead><tr><th>Договір</th><th>Клієнт</th><th>Техніка</th><th>Вартість</th><th>Видано</th><th>Повернути до</th><th>Статус</th><th>Документи / дія</th></tr></thead><tbody>{% for r in rentals %}{% set late=r.status=='active' and r.due_date<today %}{% set today_due=r.status=='active' and r.due_date==today %}<tr class="{% if late %}overdue{% elif today_due %}due-today{% elif r.status=='returned' %}returned{% endif %}"><td data-label="Договір"><strong>{{ r.contract_no }}</strong></td><td data-label="Клієнт">{{ r.customer_name }}{% if r.customer_phone %}<small>{{ r.customer_phone }}</small>{% endif %}</td><td data-label="Техніка">{{ r.equipment }}</td><td data-label="Вартість">{{ '%.2f'|format(r.price) }} грн</td><td data-label="Видано">{{ r.start_date }}</td><td data-label="Повернути до">{{ r.due_date }}</td><td data-label="Статус">{% if r.status=='returned' %}Повернуто {{ r.returned_at }}{% elif late %}Прострочено{% elif today_due %}Сьогодні{% else %}В оренді{% endif %}</td><td data-label="Документи / дія" class="row-actions"><div class="document-actions"><a class="button button-small" href="{{ url_for('rental_document',rental_id=r.id,document_type='contract') }}">📄 Договір</a><a class="button button-small secondary" href="{{ url_for('rental_document',rental_id=r.id,document_type='act') }}">📋 Акт приймання</a></div><a class="button button-small secondary edit-link" href="{{ url_for('edit_rental',rental_id=r.id) }}">✎ Редагувати оренду</a>{% if r.status=='active' %}<form method="post" action="{{ url_for('return_rental',rental_id=r.id) }}" onsubmit="return confirm('Позначити техніку як повернену?')"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="secondary">Позначити повернення</button></form>{% endif %}{% if user.role=='admin' %}<form method="post" action="{{ url_for('delete_rental',rental_id=r.id) }}" onsubmit="return confirm('Остаточно видалити договір {{ r.contract_no }}? Переконайтеся, що є резервна копія.')"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="danger small-button">Видалити запис</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan="8" class="empty">За цими умовами оренд не знайдено.</td></tr>{% endfor %}</tbody></table></div>{% endblock %}
+{% extends 'base.html' %}
+{% from '_macros.html' import icon, csrf, avatar with context %}
+{% block title %}{{ _('Оренди') }}{% endblock %}
+{% block content %}
+<div class="heading">
+  <h1>{{ _('Оренди') }}</h1>
+  <a class="button" href="{{ url_for('rentals.new_rental') }}">{{ icon('plus') }}{{ _('Нова оренда') }}</a>
+</div>
+
+<nav class="filters" aria-label="{{ _('Фільтр за статусом') }}">
+  {% for key, label in [('all', _('Усі')), ('active', _('В оренді')), ('due_today', _('Повернути сьогодні')), ('overdue', _('Прострочені')), ('returned', _('Повернуті'))] %}
+  <a class="filter {{ key }}" href="{{ url_for('rentals.index', q=query or none, status=key if key != 'all' else none) }}" {% if status_filter == key %}aria-current="true"{% endif %}><b>{{ counts[key] }}</b><span>{{ label }}</span></a>
+  {% endfor %}
+</nav>
+
+<form class="toolbar" method="get" action="{{ url_for('rentals.index') }}">
+  {% if status_filter != 'all' %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
+  <label class="search">{{ icon('search') }}<input type="search" name="q" value="{{ query }}" placeholder="{{ _('Договір, клієнт, телефон або техніка') }}" aria-label="{{ _('Пошук оренди') }}"></label>
+  <button class="button quiet">{{ _('Знайти') }}</button>
+  {% if query or status_filter != 'all' %}<a class="text-link" href="{{ url_for('rentals.index') }}">{{ _('Скинути') }}</a>{% endif %}
+  <a class="button quiet push" data-download href="{{ url_for('rentals.export_rentals', q=query or none, status=status_filter) }}">{{ icon('download') }}{{ _('Експорт CSV') }}</a>
+</form>
+
+{% if rentals %}
+<div class="table-wrap">
+<table class="stacking">
+  <thead><tr><th>{{ _('Договір') }}</th><th>{{ _('Клієнт') }}</th><th>{{ _('Техніка') }}</th><th>{{ _('Строк') }}</th><th><span class="sr-only">{{ _('Дії') }}</span></th></tr></thead>
+  <tbody>
+  {% for r in rentals %}
+  <tr class="rental {{ r.state }}" style="--i:{{ [loop.index0, 12]|min }}">
+    <td><strong class="contract-no">{{ r.contract_no }}</strong><span class="badge {{ r.state }}">{{ _('Сьогодні') if r.state == 'due_today' else _(state_labels[r.state]) }}</span></td>
+    <td><div class="person">{{ avatar(r.customer_name) }}<div>{{ r.customer_name }}{% if r.customer_phone %}<small>{{ r.customer_phone }}</small>{% endif %}</div></div></td>
+    <td>{{ r.equipment }}<small class="price">{{ r.price|money }}</small></td>
+    <td class="term">
+      <span class="dates">{{ r.start_date|localdate }} – {{ r.due_date|localdate }}</span>
+      <span class="timeline"><i style="--progress:{{ r.progress }}%"></i></span>
+      <small>{% if r.state == 'returned' %}{{ _('повернуто {date}', date=r.returned_at|localdate) }}{% else %}{{ r.note }}{% endif %}</small>
+    </td>
+    <td><div class="row-actions">
+      {% if r.status == 'active' %}
+      <form method="post" action="{{ url_for('rentals.return_rental', rental_id=r.id) }}" data-confirm="{{ _('{equipment}, договір № {no}.', equipment=r.equipment, no=r.contract_no) }}" data-confirm-title="{{ _('Техніку повернуто?') }}" data-confirm-action="{{ _('Так, повернуто') }}">{{ csrf() }}<button class="button small soft">{{ icon('check') }}{{ _('Повернуто') }}</button></form>
+      {% else %}
+      <form method="post" action="{{ url_for('rentals.reopen_rental', rental_id=r.id) }}" data-confirm="{{ _('Договір № {no} знову стане активним.', no=r.contract_no) }}" data-confirm-title="{{ _('Скасувати повернення?') }}" data-confirm-action="{{ _('Скасувати повернення') }}">{{ csrf() }}<button class="button small quiet">{{ icon('undo') }}{{ _('Поновити') }}</button></form>
+      {% endif %}
+      <a class="button small quiet" href="{{ url_for('rentals.rental_document', rental_id=r.id, document_type='contract') }}">{{ _('Договір') }}</a>
+      <a class="button small quiet" href="{{ url_for('rentals.rental_document', rental_id=r.id, document_type='act') }}">{{ _('Акт') }}</a>
+      <a class="icon-button" href="{{ url_for('rentals.edit_rental', rental_id=r.id) }}" title="{{ _('Редагувати') }}" aria-label="{{ _('Редагувати') }}: {{ r.contract_no }}">{{ icon('edit') }}</a>
+      {% if user.role == 'admin' %}
+      <form method="post" action="{{ url_for('rentals.delete_rental', rental_id=r.id) }}" data-confirm="{{ _('Договір № {no} зникне назавжди. Відновити його можна лише з резервної копії.', no=r.contract_no) }}" data-confirm-title="{{ _('Видалити запис?') }}" data-confirm-action="{{ _('Видалити') }}" data-danger>{{ csrf() }}<button class="icon-button danger" title="{{ _('Видалити') }}" aria-label="{{ _('Видалити') }}: {{ r.contract_no }}">{{ icon('trash') }}</button></form>
+      {% endif %}
+    </div></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% elif query or status_filter != 'all' %}
+<div class="empty">{{ icon('search') }}<h2>{{ _('Нічого не знайдено') }}</h2><p>{{ _('Спробуйте інший запит або приберіть фільтр.') }}</p><a class="button quiet" href="{{ url_for('rentals.index') }}">{{ _('Показати всі оренди') }}</a></div>
+{% else %}
+<div class="empty">{{ icon('rentals') }}<h2>{{ _('Тут з’являться оренди') }}</h2><p>{{ _('Додайте першу, і договір з актом сформуються автоматично.') }}</p><a class="button" href="{{ url_for('rentals.new_rental') }}">{{ icon('plus') }}{{ _('Нова оренда') }}</a></div>
+{% endif %}
+{% endblock %}

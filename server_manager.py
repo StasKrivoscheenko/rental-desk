@@ -1,290 +1,410 @@
-"""Desktop server control panel for the RentalDesk Windows installation."""
+"""Панель керування сервером RentalDesk."""
 import argparse
-import ipaddress
-import json
-import re
-import socket
-import subprocess
+import os
+import queue
+import threading
 import tkinter as tk
-from tkinter import messagebox
+import webbrowser
+from datetime import datetime
 from pathlib import Path
-from urllib.error import URLError
-from urllib.request import urlopen
+from tkinter import filedialog, messagebox, ttk
 
+from rentaldesk.i18n import LANGUAGES
+from server_admin import PROGRAM_DIR, ServerAdmin, create_local_config, device_ip, read_version
 
-BG = "#f2f5fa"
-INK = "#17263c"
-MUTED = "#68768b"
-BLUE = "#315ee8"
-GREEN = "#16945c"
-RED = "#c73b43"
-
-
-def default_ip():
-    candidates = []
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.connect(("192.0.2.1", 80))
-            candidates.append(sock.getsockname()[0])
-    except OSError:
-        pass
-    try:
-        candidates.extend(socket.gethostbyname_ex(socket.gethostname())[2])
-    except OSError:
-        pass
-    return next((ip for ip in candidates if not ip.startswith("127.") and not ip.startswith("169.254.")), "127.0.0.1")
+BG, CARD, INK, MUTED, LINE = "#f3f7f6", "#ffffff", "#25393b", "#5a6e70", "#dfe9e6"
+ACCENT, ACCENT_DARK, SOFT = "#33756c", "#2a635b", "#e4efec"
+STATES = {"running": ("#dcf1ea", "#25614f", "#3fa98c"), "stopped": ("#fbe4e7", "#95394a", "#d9707f"),
+          "foreign": ("#fdecd6", "#83540f", "#e0a04c"), "checking": ("#ebe7f7", "#574a86", "#a596d6")}
+BUTTONS = {"primary": (ACCENT, "#ffffff", ACCENT_DARK), "light": (SOFT, INK, "#d3e6e1"), "danger": ("#fbe4e7", "#95394a", "#f5ced4")}
+FONT = "Segoe UI"
 
 
 class ServerManager:
     def __init__(self, config_path):
-        self.config_path = Path(config_path).resolve()
-        self.config = json.loads(self.config_path.read_text(encoding="utf-8-sig"))
+        self.admin = ServerAdmin(config_path)
+        self.t = self.admin.t
         self.root = tk.Tk()
-        self.root.title("RentalDesk · Сервер")
-        self.root.geometry("700x690")
-        self.root.minsize(620, 640)
         self.root.configure(bg=BG)
-        self.root.protocol("WM_DELETE_WINDOW", self.root.destroy)
-        self._build()
-        self._load()
-        self._refresh_status()
+        self.root.geometry("860x680")
+        self.root.minsize(760, 600)
+        self.results = queue.Queue()
+        self.busy = False
+        self.state = "checking"
+        self.page = "control"
+        self.style()
+        self.build()
+        self.poll_results()
+        self.poll_status()
 
-    def _build(self):
-        header = tk.Frame(self.root, bg=INK, padx=28, pady=22)
-        header.pack(fill="x")
-        title_area = tk.Frame(header, bg=INK)
-        title_area.pack(side="left")
-        tk.Label(title_area, text="RentalDesk", bg=INK, fg="white", font=("Segoe UI", 20, "bold")).pack(anchor="w")
-        tk.Label(title_area, text="ПАНЕЛЬ СЕРВЕРА", bg=INK, fg="#b9c7df", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(3, 0))
-        status_area = tk.Frame(header, bg=INK)
-        status_area.pack(side="right", anchor="ne")
-        self.status_dot = tk.Label(status_area, text="●", bg=INK, fg="#f0b44c", font=("Segoe UI", 16))
-        self.status_dot.pack(side="left", padx=(0, 7))
-        self.status_text = tk.Label(status_area, text="Перевірка…", bg=INK, fg="white", font=("Segoe UI", 10, "bold"))
-        self.status_text.pack(side="left")
+    def style(self):
+        style = ttk.Style(self.root)
+        style.theme_use("clam")
+        style.configure("Treeview", background=CARD, fieldbackground=CARD, foreground=INK, rowheight=30, borderwidth=0, font=(FONT, 10))
+        style.configure("Treeview.Heading", background=BG, foreground=MUTED, relief="flat", font=(FONT, 9, "bold"), padding=6)
+        style.map("Treeview", background=[("selected", "#cfe8e1")], foreground=[("selected", INK)])
+        style.configure("TCombobox", padding=6, fieldbackground=CARD, background=SOFT, foreground=INK, bordercolor=LINE, arrowcolor=INK)
+        style.map("TCombobox", fieldbackground=[("readonly", CARD)], foreground=[("readonly", INK)])
+        style.configure("Busy.Horizontal.TProgressbar", background="#8fcdbd", troughcolor=BG, borderwidth=0, thickness=4)
 
-        body = tk.Frame(self.root, bg=BG, padx=24, pady=20)
-        body.pack(fill="both", expand=True)
-        tk.Label(body, text="Налаштування доступу", bg=BG, fg=INK, font=("Segoe UI", 15, "bold")).pack(anchor="w", pady=(0, 12))
-        network = self._card(body)
-        network.pack(fill="x")
-        tk.Label(network, text="IP-АДРЕСА СЕРВЕРА", bg="white", fg=MUTED, font=("Segoe UI", 9, "bold")).grid(row=0, column=0, sticky="w", padx=16, pady=(14, 5))
-        tk.Label(network, text="ПОРТ", bg="white", fg=MUTED, font=("Segoe UI", 9, "bold")).grid(row=0, column=1, sticky="w", padx=(12, 16), pady=(14, 5))
-        self.ip_var = tk.StringVar()
-        self.port_var = tk.StringVar()
-        self.ip_entry = tk.Entry(network, textvariable=self.ip_var, font=("Segoe UI", 11), relief="solid", bd=1)
-        self.ip_entry.grid(row=1, column=0, sticky="ew", padx=16, ipady=7)
-        self.port_entry = tk.Entry(network, textvariable=self.port_var, font=("Segoe UI", 11), relief="solid", bd=1, width=9)
-        self.port_entry.grid(row=1, column=1, sticky="ew", padx=(12, 16), ipady=7)
-        self._button(network, "IP цього пристрою", self.use_device_ip, kind="light").grid(row=1, column=2, padx=(0, 10), ipady=4)
-        self._button(network, "Порт 5000", lambda: self.port_var.set("5000"), kind="light").grid(row=1, column=3, padx=(0, 16), ipady=4)
-        network.grid_columnconfigure(0, weight=1)
-        tk.Label(network, text="Цю адресу працівники використовуватимуть у браузері.", bg="white", fg=MUTED, font=("Segoe UI", 9)).grid(row=2, column=0, columnspan=4, sticky="w", padx=16, pady=(8, 14))
+    # --- складники -------------------------------------------------------------------
+    def button(self, parent, text, command, kind="light"):
+        bg, fg, hover = BUTTONS[kind]
+        widget = tk.Button(parent, text=text, command=command, bg=bg, fg=fg, activebackground=hover, activeforeground=fg, disabledforeground="#9fb0ad",
+                           relief="flat", bd=0, padx=16, pady=9, cursor="hand2", font=(FONT, 10, "bold"))
+        widget.bind("<Enter>", lambda _event: widget["state"] == "normal" and widget.configure(bg=hover))
+        widget.bind("<Leave>", lambda _event: widget.configure(bg=bg))
+        self.actions.append(widget)
+        return widget
 
-        tk.Label(body, text="Автоматизація", bg=BG, fg=INK, font=("Segoe UI", 15, "bold")).pack(anchor="w", pady=(20, 12))
-        options = self._card(body)
-        options.pack(fill="x")
-        self.autostart_var = tk.BooleanVar()
-        self.backup_enabled_var = tk.BooleanVar()
-        tk.Checkbutton(options, text="Автозапуск сервера під час запуску Windows", variable=self.autostart_var, bg="white", fg=INK, activebackground="white", font=("Segoe UI", 10), selectcolor="white").grid(row=0, column=0, sticky="w", padx=16, pady=(14, 6), columnspan=2)
-        tk.Checkbutton(options, text="Щоденне резервне копіювання", variable=self.backup_enabled_var, bg="white", fg=INK, activebackground="white", font=("Segoe UI", 10), selectcolor="white", command=self._toggle_backup_time).grid(row=1, column=0, sticky="w", padx=16, pady=6)
-        tk.Label(options, text="ЧАС", bg="white", fg=MUTED, font=("Segoe UI", 9, "bold")).grid(row=1, column=1, sticky="e", padx=(8, 16), pady=6)
-        self.backup_time_var = tk.StringVar()
-        self.backup_time_entry = tk.Entry(options, textvariable=self.backup_time_var, font=("Segoe UI", 10), relief="solid", bd=1, width=9)
-        self.backup_time_entry.grid(row=2, column=1, sticky="e", padx=16, pady=(0, 14), ipady=5)
-        tk.Label(options, text="Якщо сервер вимкнений у цей час, копія створиться після наступного запуску Windows.", bg="white", fg=MUTED, font=("Segoe UI", 9), wraplength=520, justify="left").grid(row=2, column=0, sticky="w", padx=16, pady=(0, 14))
-        options.grid_columnconfigure(0, weight=1)
+    def label(self, parent, text, size=10, color=INK, bold=False, **options):
+        return tk.Label(parent, text=text, bg=parent["bg"], fg=color, font=(FONT, size, "bold" if bold else "normal"), justify="left", anchor="w", **options)
 
-        self.url_label = tk.Label(body, text="", bg=BG, fg=BLUE, font=("Segoe UI", 10, "underline"), cursor="hand2")
-        self.url_label.pack(anchor="w", pady=(13, 0))
-        self.url_label.bind("<Button-1>", lambda _event: self._open_url())
-        controls = tk.Frame(body, bg=BG)
-        controls.pack(fill="x", pady=(17, 10))
-        self._button(controls, "▶ Запустити", self.start_server, kind="primary").pack(side="left", padx=(0, 8), ipady=5)
-        self._button(controls, "↻ Перезапустити", self.restart_server, kind="light").pack(side="left", padx=8, ipady=5)
-        self._button(controls, "■ Зупинити", self.stop_server, kind="danger").pack(side="left", padx=8, ipady=5)
-        self._button(controls, "Зберегти налаштування", self.save_settings, kind="primary").pack(side="right", ipady=5)
-        tk.Label(body, text=f"База даних: {self.config.get('database', '')}", bg=BG, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w", pady=(8, 0))
-
-    @staticmethod
-    def _card(parent):
-        frame = tk.Frame(parent, bg="white", highlightthickness=1, highlightbackground="#dfe5ef")
+    def card(self, parent, title=None, **pack):
+        frame = tk.Frame(parent, bg=CARD, highlightthickness=1, highlightbackground=LINE, padx=20, pady=16)
+        frame.pack(**{"fill": "x", "pady": (0, 14), **pack})
+        if title:
+            self.label(frame, title, 12, bold=True).pack(anchor="w", pady=(0, 10))
         return frame
 
-    @staticmethod
-    def _button(parent, text, command, kind):
-        palette = {"primary": (BLUE, "white"), "light": ("#e9eef8", INK), "danger": ("#fff0f0", RED)}
-        bg, fg = palette[kind]
-        return tk.Button(parent, text=text, command=command, bg=bg, fg=fg, activebackground=bg,
-                         activeforeground=fg, relief="flat", padx=14, pady=8, cursor="hand2",
-                         font=("Segoe UI", 9, "bold"))
+    def entry(self, parent, variable, width, **options):
+        return tk.Entry(parent, textvariable=variable, width=width, font=(FONT, 11), relief="flat", bd=4, fg=INK, bg=CARD,
+                        disabledbackground=BG, highlightthickness=1, highlightbackground="#c5d6d1", highlightcolor=ACCENT, **options)
 
-    def _load(self):
-        self.ip_var.set(self.config.get("advertised_host") or default_ip())
-        self.port_var.set(str(self.config.get("port", 5000)))
-        self.backup_time_var.set(self.config.get("backup_time", "06:00"))
-        self.autostart_var.set(bool(self.config.get("auto_start", False)))
-        self.backup_enabled_var.set(bool(self.config.get("backup_enabled", False)))
-        self._toggle_backup_time()
-        self._update_url_label()
+    def check(self, parent, text, variable, command=None):
+        return tk.Checkbutton(parent, text=text, variable=variable, command=command, bg=parent["bg"], fg=INK, activebackground=parent["bg"],
+                              selectcolor=CARD, font=(FONT, 10), anchor="w", cursor="hand2")
 
-    def _toggle_backup_time(self):
-        self.backup_time_entry.configure(state="normal" if self.backup_enabled_var.get() else "disabled")
+    # --- вікно -----------------------------------------------------------------------
+    def build(self):
+        for child in self.root.winfo_children():
+            child.destroy()
+        self.actions = []
+        self.root.title("RentalDesk · " + self.t("Панель сервера"))
+        side = tk.Frame(self.root, bg=CARD, width=200, padx=12, pady=20)
+        side.pack(side="left", fill="y")
+        side.pack_propagate(False)
+        self.label(side, "RentalDesk", 16, bold=True).pack(anchor="w", padx=8)
+        self.label(side, self.t("Версія {version}", version=read_version(PROGRAM_DIR)), 9, MUTED).pack(anchor="w", padx=8, pady=(0, 20))
+        self.tabs = {}
+        for key, title in (("control", self.t("Керування")), ("backups", self.t("Резервні копії")), ("settings", self.t("Налаштування")),
+                           ("users", self.t("Паролі")), ("log", self.t("Журнал"))):
+            tab = tk.Button(side, text=title, command=lambda k=key: self.show(k), relief="flat", bd=0, anchor="w", padx=12, pady=9,
+                            cursor="hand2", font=(FONT, 10, "bold"))
+            tab.pack(fill="x", pady=2)
+            self.tabs[key] = tab
+        language = ttk.Combobox(side, values=list(LANGUAGES.values()), state="readonly", font=(FONT, 10))
+        language.set(LANGUAGES[self.admin.language])
+        language.bind("<<ComboboxSelected>>", lambda _event: self.change_language(list(LANGUAGES)[language.current()]))
+        language.pack(side="bottom", fill="x")
+        self.label(side, self.t("Мова"), 9, MUTED).pack(side="bottom", anchor="w", pady=(0, 4))
 
-    def use_device_ip(self):
-        self.ip_var.set(default_ip())
-        self._update_url_label()
+        main = tk.Frame(self.root, bg=BG)
+        main.pack(side="left", fill="both", expand=True)
+        self.progress = ttk.Progressbar(main, mode="indeterminate", style="Busy.Horizontal.TProgressbar")
+        self.message = self.label(main, "", 9, MUTED)
+        self.message.pack(side="bottom", fill="x", padx=24, pady=(0, 10))
+        self.content = tk.Frame(main, bg=BG, padx=24, pady=20)
+        self.content.pack(fill="both", expand=True)
+        self.show(self.page)
 
-    def _get_settings(self):
-        host = self.ip_var.get().strip()
-        if not host or any(ch.isspace() for ch in host) or any(ch in host for ch in "/\\:"):
-            raise ValueError("Вкажіть IP-адресу або ім’я вузла без http:// та порту.")
-        if re.fullmatch(r"[0-9.]+", host):
-            try:
-                ipaddress.IPv4Address(host)
-            except ipaddress.AddressValueError as exc:
-                raise ValueError("Введена IP-адреса має некоректний формат.") from exc
+    def show(self, page):
+        self.page = page
+        for key, tab in self.tabs.items():
+            on = key == page
+            tab.configure(bg="#dff0ec" if on else CARD, fg=ACCENT_DARK if on else MUTED, activebackground="#eaf3f0")
+        for child in self.content.winfo_children():
+            child.destroy()
+        self.actions = []
+        self.banner = None
+        getattr(self, f"build_{page}")()
+        self.refresh_buttons()
+
+    def refresh_buttons(self):
+        for widget in self.actions:
+            if widget.winfo_exists():
+                widget.configure(state="disabled" if self.busy else "normal")
+
+    def build_control(self):
+        self.banner = tk.Frame(self.content, padx=20, pady=18)
+        self.banner.pack(fill="x", pady=(0, 14))
+        self.dot = tk.Label(self.banner, text="●", font=(FONT, 20))
+        self.dot.pack(side="left", padx=(0, 12))
+        texts = tk.Frame(self.banner)
+        texts.pack(side="left", fill="x", expand=True)
+        self.banner_texts = texts
+        self.state_title = tk.Label(texts, font=(FONT, 15, "bold"), anchor="w")
+        self.state_title.pack(anchor="w")
+        self.state_detail = tk.Label(texts, font=(FONT, 10), anchor="w", justify="left", wraplength=520)
+        self.state_detail.pack(anchor="w")
+
+        card = self.card(self.content, self.t("Сервер"))
+        row = tk.Frame(card, bg=CARD)
+        row.pack(fill="x")
+        self.button(row, "▶  " + self.t("Запустити"), lambda: self.run(self.admin.start, self.t("Сервер запущено.")), "primary").pack(side="left", padx=(0, 8))
+        self.button(row, self.t("Перезапустити"), lambda: self.run(self.admin.restart, self.t("Сервер перезапущено."))).pack(side="left", padx=(0, 8))
+        self.button(row, self.t("Зупинити"), self.stop, "danger").pack(side="left", padx=(0, 8))
+        self.button(row, self.t("Відкрити сайт"), lambda: webbrowser.open(self.admin.local_url)).pack(side="right")
+
+        card = self.card(self.content, self.t("Адреса для працівників"))
+        row = tk.Frame(card, bg=CARD)
+        row.pack(fill="x")
+        self.label(row, self.admin.url if self.admin.lan_access else self.t("Лише цей комп’ютер: {url}", url=self.admin.local_url), 12, ACCENT_DARK, True).pack(side="left")
+        if self.admin.lan_access:
+            self.button(row, self.t("Копіювати"), self.copy_url).pack(side="right")
+        else:
+            self.button(row, self.t("Відкрити доступ"), lambda: self.show("settings")).pack(side="right")
+
+        card = self.card(self.content, self.t("Обслуговування"))
+        row = tk.Frame(card, bg=CARD)
+        row.pack(fill="x")
+        self.button(row, self.t("Створити копію бази"), self.create_backup).pack(side="left", padx=(0, 8))
+        self.button(row, self.t("Оновити програму…"), self.choose_update).pack(side="left")
+        copies = self.admin.backups()
+        last = datetime.fromtimestamp(copies[0][1]).strftime("%d.%m.%Y %H:%M") if copies else self.t("ще немає")
+        self.label(card, self.t("Остання копія: {date}", date=last), 9, MUTED).pack(anchor="w", pady=(10, 0))
+        self.show_state()
+
+    def show_state(self):
+        if not self.banner or not self.banner.winfo_exists():
+            return
+        bg, fg, dot = STATES[self.state]
+        title, detail = {
+            "running": (self.t("Сервер працює"), self.t("Панель можна закрити: сервер працюватиме далі.")),
+            "stopped": (self.t("Сервер зупинено"), self.t("Сайт недоступний, доки ви його не запустите.")),
+            "foreign": (self.t("Порт {port} зайнятий", port=self.admin.port), self.t("Його використовує інша програма або старіша версія RentalDesk. Змініть порт у налаштуваннях.")),
+            "checking": (self.t("Перевіряю стан…"), ""),
+        }[self.state]
+        for widget in (self.banner, self.banner_texts, self.dot, self.state_title, self.state_detail):
+            widget.configure(bg=bg)
+        self.dot.configure(fg=dot)
+        self.state_title.configure(text=title, fg=fg)
+        self.state_detail.configure(text=detail, fg=fg)
+
+    def build_backups(self):
+        self.label(self.content, self.t("Резервні копії"), 17, bold=True).pack(anchor="w", pady=(0, 12))
+        row = tk.Frame(self.content, bg=BG)
+        row.pack(side="bottom", fill="x", pady=(12, 0))
+        self.button(row, self.t("Створити копію бази"), self.create_backup, "primary").pack(side="left", padx=(0, 8))
+        self.button(row, self.t("Відновити вибрану…"), self.restore, "danger").pack(side="left", padx=(0, 8))
+        self.button(row, self.t("Відкрити папку"), lambda: self.open_folder(self.admin.backup_dir)).pack(side="right")
+        columns = {"date": (self.t("Дата"), 150), "kind": (self.t("Причина"), 170), "size": (self.t("Розмір"), 90)}
+        self.copies = ttk.Treeview(self.content, columns=list(columns), show="headings", selectmode="browse")
+        for key, (title, width) in columns.items():
+            self.copies.heading(key, text=title, anchor="w")
+            self.copies.column(key, width=width, anchor="w")
+        self.copies.pack(fill="both", expand=True)
+        kinds = {"manual": self.t("вручну"), "before_restore": self.t("перед відновленням"), "before_update": self.t("перед оновленням"), "before_demo": self.t("перед демо-даними")}
+        for path, modified, size in self.admin.backups():
+            kind = next((text for label, text in kinds.items() if path.stem.endswith(label)), self.t("за розкладом"))
+            self.copies.insert("", "end", iid=str(path), values=(datetime.fromtimestamp(modified).strftime("%d.%m.%Y %H:%M"), kind, f"{size / 1024:.0f} KB"))
+
+    def build_settings(self):
+        config = self.admin.config
+        self.label(self.content, self.t("Налаштування"), 17, bold=True).pack(anchor="w", pady=(0, 12))
+        self.host = tk.StringVar(value=config.get("advertised_host") if self.admin.lan_access else device_ip())
+        self.port = tk.StringVar(value=str(self.admin.port))
+        self.lan = tk.BooleanVar(value=self.admin.lan_access)
+        self.auto = tk.BooleanVar(value=bool(config.get("auto_start")))
+        self.daily = tk.BooleanVar(value=bool(config.get("backup_enabled")))
+        self.time = tk.StringVar(value=config.get("backup_time", "06:00"))
+
+        card = self.card(self.content, self.t("Доступ"))
+        self.check(card, self.t("Дозволити вхід з інших комп’ютерів мережі"), self.lan, self.toggle_fields).pack(anchor="w")
+        row = tk.Frame(card, bg=CARD)
+        row.pack(fill="x", pady=(10, 0))
+        for column, text in enumerate((self.t("Адреса сервера"), self.t("Порт"))):
+            self.label(row, text, 9, MUTED).grid(row=0, column=column, sticky="w", padx=(0, 10))
+        self.host_entry = self.entry(row, self.host, 24)
+        self.host_entry.grid(row=1, column=0, padx=(0, 10), ipady=6)
+        self.entry(row, self.port, 8).grid(row=1, column=1, padx=(0, 10), ipady=6)
+        self.button(row, self.t("IP цього комп’ютера"), lambda: self.host.set(device_ip())).grid(row=1, column=2)
+        self.label(card, self.t("Програма розрахована на локальну мережу. Не відкривайте її порт в інтернет."), 9, MUTED, wraplength=540).pack(anchor="w", pady=(10, 0))
+
+        card = self.card(self.content, self.t("Автоматизація"))
+        if self.admin.local:
+            self.label(card, self.t("Автозапуск разом із Windows і щоденні копії доступні після встановлення: запустіть install_server.ps1 від імені адміністратора."), 10, MUTED, wraplength=540).pack(anchor="w")
+        else:
+            self.check(card, self.t("Запускати сервер разом із Windows"), self.auto).pack(anchor="w")
+            row = tk.Frame(card, bg=CARD)
+            row.pack(anchor="w", pady=(4, 0))
+            self.check(row, self.t("Щоденна копія бази о"), self.daily, self.toggle_fields).pack(side="left")
+        self.time_entry = self.entry(row if not self.admin.local else card, self.time, 7)
+        if not self.admin.local:
+            self.time_entry.pack(side="left", padx=8, ipady=4)
+        self.button(self.content, self.t("Зберегти"), self.save_settings, "primary").pack(anchor="w")
+        self.toggle_fields()
+
+    def toggle_fields(self):
+        self.host_entry.configure(state="normal" if self.lan.get() else "disabled")
+        self.time_entry.configure(state="normal" if self.daily.get() else "disabled")
+
+    def build_users(self):
+        self.label(self.content, self.t("Паролі"), 17, bold=True).pack(anchor="w", pady=(0, 12))
+        card = self.card(self.content, self.t("Задати новий пароль"))
         try:
-            port = int(self.port_var.get())
-        except ValueError as exc:
-            raise ValueError("Порт має бути числом від 1 до 65535.") from exc
-        if not 1 <= port <= 65535:
-            raise ValueError("Порт має бути числом від 1 до 65535.")
-        backup_time = self.backup_time_var.get().strip()
-        if len(backup_time) != 5 or backup_time[2] != ":" or not backup_time[:2].isdigit() or not backup_time[3:].isdigit():
-            raise ValueError("Вкажіть час копіювання у форматі 24 години, наприклад 06:00.")
-        hour, minute = map(int, backup_time.split(":"))
-        if not (0 <= hour <= 23 and 0 <= minute <= 59):
-            raise ValueError("Вкажіть коректний час від 00:00 до 23:59.")
-        return host, port, backup_time
+            users = self.admin.users()
+        except (RuntimeError, OSError, ValueError) as exc:
+            self.label(card, str(exc), 10, MUTED, wraplength=540).pack(anchor="w")
+            return
+        except Exception:  # база є, але таблиць ще немає
+            users = []
+        if not users:
+            self.label(card, self.t("Бази ще немає. Запустіть сервер і створіть адміністратора."), 10, MUTED, wraplength=540).pack(anchor="w")
+            return
+        self.label(card, self.t("Допоможе, якщо адміністратор забув пароль. Користувача буде виведено з програми на всіх пристроях."), 10, MUTED, wraplength=540).pack(anchor="w", pady=(0, 10))
+        self.label(card, self.t("Користувач"), 9, MUTED).pack(anchor="w")
+        names = [name for name, _role, _active in users]
+        user = ttk.Combobox(card, values=names, state="readonly", width=30, font=(FONT, 10))
+        user.current(0)
+        user.pack(anchor="w", pady=(2, 10))
+        password, repeat = tk.StringVar(), tk.StringVar()
+        for text, variable in ((self.t("Новий пароль, щонайменше 10 символів"), password), (self.t("Повторіть новий пароль"), repeat)):
+            self.label(card, text, 9, MUTED).pack(anchor="w")
+            self.entry(card, variable, 32, show="•").pack(anchor="w", ipady=6, pady=(2, 10))
 
-    def _update_url_label(self):
-        host = self.ip_var.get().strip() or "IP сервера"
-        port = self.port_var.get().strip() or "5000"
-        self.url_label.configure(text=f"Адреса програми:  http://{host}:{port}")
+        def change():
+            self.admin.reset_password(user.get(), password.get(), repeat.get())
+            password.set("")
+            repeat.set("")
+            self.say(self.t("Пароль змінено."))
+        self.button(card, self.t("Змінити пароль"), lambda: self.guard(change), "primary").pack(anchor="w")
 
-    def _powershell(self, command):
-        result = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
-                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
-        if result.returncode:
-            raise RuntimeError((result.stderr or result.stdout or "Помилка керування службою.").strip())
+    def build_log(self):
+        head = tk.Frame(self.content, bg=BG)
+        head.pack(fill="x", pady=(0, 12))
+        self.label(head, self.t("Журнал"), 17, bold=True).pack(side="left")
+        self.button(head, self.t("Відкрити папку"), lambda: self.open_folder(self.admin.log_file.parent)).pack(side="right")
+        self.button(head, self.t("Оновити"), lambda: self.show("log")).pack(side="right", padx=8)
+        text = tk.Text(self.content, wrap="none", font=("Consolas", 9), bg=CARD, fg=INK, relief="flat", padx=12, pady=10)
+        text.insert("1.0", self.admin.log_tail() or self.t("Записів ще немає."))
+        text.configure(state="disabled")
+        text.see("end")
+        text.pack(fill="both", expand=True)
+
+    # --- дії ---------------------------------------------------------------------------
+    def say(self, text):
+        self.message.configure(text=text)
+
+    def guard(self, action):
+        """Помилка в обробнику tkinter інакше зникла б непомітно: у панелі немає консолі."""
+        try:
+            return action()
+        except Exception as exc:
+            messagebox.showerror("RentalDesk", str(exc), parent=self.root)
+
+    def run(self, action, done, after=None):
+        """Довгі дії йдуть у фоні, щоб вікно не завмирало. Віджетів фоновий потік не торкається."""
+        if self.busy:
+            return
+        self.busy = True
+        self.refresh_buttons()
+        self.say(self.t("Зачекайте…"))
+        self.progress.pack(side="bottom", fill="x", padx=24, pady=(0, 6))
+        self.progress.start(12)
+
+        def work():
+            try:
+                result, error = action(), None
+            except Exception as exc:
+                result, error = None, exc
+            self.results.put(lambda: self.finish(result, error, done, after))
+        threading.Thread(target=work, daemon=True).start()
+
+    def finish(self, result, error, done, after):
+        self.busy = False
+        self.progress.stop()
+        self.progress.pack_forget()
+        self.show(self.page)
+        if error:
+            self.say("")
+            messagebox.showerror("RentalDesk", str(error), parent=self.root)
+        else:
+            self.say(done(result) if callable(done) else done)
+            if after:
+                after()
+
+    def poll_results(self):
+        while not self.results.empty():
+            self.results.get()()
+        self.root.after(100, self.poll_results)
+
+    def poll_status(self):
+        def work():
+            state = self.admin.status()[0]
+            self.results.put(lambda: self.set_state(state))
+        if not self.busy:
+            threading.Thread(target=work, daemon=True).start()
+        self.root.after(2500, self.poll_status)
+
+    def set_state(self, state):
+        self.state = state
+        self.show_state()
+
+    def confirm(self, title, text):
+        return messagebox.askyesno(title, text, parent=self.root, icon="warning", default="no")
+
+    def stop(self):
+        if self.confirm(self.t("Зупинити сервер?"), self.t("Працівники не зможуть користуватися сайтом, доки ви не запустите сервер знову.")):
+            self.run(self.admin.stop, self.t("Сервер зупинено."))
+
+    def copy_url(self):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(self.admin.url)
+        self.say(self.t("Адресу скопійовано."))
+
+    def create_backup(self):
+        self.run(self.admin.create_backup, lambda path: self.t("Резервну копію створено: {file}", file=path.name))
+
+    def restore(self):
+        chosen = self.copies.selection()
+        if not chosen:
+            messagebox.showinfo("RentalDesk", self.t("Спочатку виберіть копію у списку."), parent=self.root)
+        elif self.confirm(self.t("Відновити базу?"), self.t("Поточні дані буде замінено вибраною копією. Перед цим програма збереже їх окремою копією, а всі користувачі вийдуть із системи.")):
+            self.run(lambda: self.admin.restore_backup(chosen[0]), self.t("Базу відновлено."))
+
+    def choose_update(self):
+        source = filedialog.askopenfilename(parent=self.root, title=self.t("Виберіть архів із новою версією"), filetypes=[("ZIP", "*.zip")])
+        if source:
+            self.guard(lambda: self.confirm_update(source))
+
+    def confirm_update(self, source):
+        current, new = read_version(PROGRAM_DIR), self.admin.package_version(source)
+        text = self.t("Зараз: {current}. В архіві: {new}.", current=current, new=new) + "\n\n" + self.t("Файли програми буде замінено, база та налаштування залишаться. Якщо нова версія не запуститься, програма поверне поточну. Вибирайте лише архів, якому довіряєте.")
+        if self.confirm(self.t("Оновити програму?"), text):
+            progress = lambda message: self.results.put(lambda: self.say(message))
+            self.run(lambda: self.admin.update(source, progress), lambda version: self.t("Програму оновлено до версії {version}.", version=version),
+                     lambda: messagebox.showinfo("RentalDesk", self.t("Готово. Закрийте панель і відкрийте її знову, щоб оновилася й вона."), parent=self.root))
 
     def save_settings(self):
-        try:
-            host, port, backup_time = self._get_settings()
-            was_running = self._is_running()
-            old_port = int(self.config.get("port", 5000))
-            self.config.update({"advertised_host": host, "port": port, "bind_host": "0.0.0.0",
-                                "public_url": f"http://{host}:{port}", "backup_time": backup_time,
-                                "auto_start": self.autostart_var.get(), "backup_enabled": self.backup_enabled_var.get()})
-            self.config_path.write_text(json.dumps(self.config, ensure_ascii=False, indent=2), encoding="utf-8")
-            self._configure_tasks(old_port, port)
-            info = [f"Адреса для працівників: {self.config['public_url']}",
-                    f"Налаштування адміністратора: {self.config['public_url']}/setup",
-                    f"Автоматичне резервне копіювання: {'щодня о ' + backup_time if self.config['backup_enabled'] else 'вимкнено'}",
-                    f"Папка копій: {self.config['backup_dir']}"]
-            (Path(self.config["data_dir"]) / "SERVER-ADDRESS.txt").write_text("\n".join(info), encoding="utf-8")
-            self._update_url_label()
-            if was_running:
-                self._restart_task()
-            messagebox.showinfo("Налаштування збережено", "Налаштування сервера збережено." + (" Сервер перезапущено для застосування нового порту." if was_running else " Запустіть сервер, щоб застосувати зміни."), parent=self.root)
-        except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
-            messagebox.showerror("Не вдалося зберегти", str(exc), parent=self.root)
+        values = (self.host.get(), self.port.get(), self.time.get(), self.lan.get(), self.auto.get(), self.daily.get())
+        self.run(lambda: self.admin.apply_settings(*values), self.t("Налаштування збережено."))
 
-    def _configure_tasks(self, old_port, port):
-        auto = "$true" if self.config["auto_start"] else "$false"
-        backup_enabled = "$true" if self.config["backup_enabled"] else "$false"
-        time_text = self.config["backup_time"]
-        config_path = str(self.config_path)
-        install_dir = str(Path(__file__).resolve().parent)
-        python = str(Path(install_dir) / ".venv" / "Scripts" / "python.exe")
-        run_script = str(Path(install_dir) / "run_server.py")
-        backup_script = str(Path(install_dir) / "backup_db.py")
-        command = f"""
-$ErrorActionPreference='Stop'
-$principal=New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\\SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-$server=Get-ScheduledTask -TaskName 'RentalDesk Server'
-if ({auto}) {{ Enable-ScheduledTask -TaskName 'RentalDesk Server' | Out-Null }} else {{ Disable-ScheduledTask -TaskName 'RentalDesk Server' | Out-Null }}
-$backupAction=New-ScheduledTaskAction -Execute '{python}' -Argument '"{backup_script}" --config "{config_path}"' -WorkingDirectory '{install_dir}'
-$backupTrigger=New-ScheduledTaskTrigger -Daily -At ([datetime]::Today.Add([TimeSpan]::ParseExact('{time_text}','hh\\:mm',[Globalization.CultureInfo]::InvariantCulture)))
-$settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 1)
-Register-ScheduledTask -TaskName 'RentalDesk Daily Backup' -Action $backupAction -Trigger $backupTrigger -Principal $principal -Settings $settings -Description 'Daily SQLite backup of RentalDesk' -Force | Out-Null
-if ({backup_enabled}) {{ Enable-ScheduledTask -TaskName 'RentalDesk Daily Backup' | Out-Null }} else {{ Disable-ScheduledTask -TaskName 'RentalDesk Daily Backup' | Out-Null }}
-if ({old_port} -ne {port}) {{ Get-NetFirewallRule -DisplayName 'RentalDesk TCP *' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; New-NetFirewallRule -DisplayName 'RentalDesk TCP {port}' -Direction Inbound -Action Allow -Protocol TCP -LocalPort {port} -Profile Domain,Private | Out-Null }}
-"""
-        self._powershell(command)
+    def change_language(self, language):
+        def apply():
+            self.admin.set_language(language)
+            self.build()
+            self.say(self.t("Мова сайту за замовчуванням зміниться після перезапуску сервера."))
+        if not self.busy:
+            self.guard(apply)
 
-    def _task(self, action):
-        command = f"$ErrorActionPreference='Stop'; {action} -TaskName 'RentalDesk Server' | Out-Null"
-        self._powershell(command)
-
-    def start_server(self):
-        try:
-            self._task("Enable-ScheduledTask")
-            self._task("Start-ScheduledTask")
-            if not self.config.get("auto_start", False):
-                self._task("Disable-ScheduledTask")
-            self.root.after(700, self._refresh_status)
-        except (RuntimeError, subprocess.SubprocessError) as exc:
-            messagebox.showerror("Помилка запуску", str(exc), parent=self.root)
-
-    def stop_server(self):
-        try:
-            self._task("Stop-ScheduledTask")
-            if not self.config.get("auto_start", False):
-                self._task("Disable-ScheduledTask")
-            self.root.after(500, self._refresh_status)
-        except (RuntimeError, subprocess.SubprocessError) as exc:
-            messagebox.showerror("Помилка зупинки", str(exc), parent=self.root)
-
-    def _restart_task(self):
-        self._task("Enable-ScheduledTask")
-        self._task("Stop-ScheduledTask")
-        self._task("Start-ScheduledTask")
-        if not self.config.get("auto_start", False):
-            self._task("Disable-ScheduledTask")
-
-    def restart_server(self):
-        try:
-            self._restart_task()
-            self.root.after(700, self._refresh_status)
-        except (RuntimeError, subprocess.SubprocessError) as exc:
-            messagebox.showerror("Помилка перезапуску", str(exc), parent=self.root)
-
-    def _is_running(self):
-        try:
-            with urlopen(f"http://127.0.0.1:{self.config.get('port', 5000)}/login", timeout=0.8):
-                return True
-        except (URLError, OSError, ValueError):
-            return False
-
-    def _refresh_status(self):
-        if self._is_running():
-            self.status_dot.configure(fg="#35d08a")
-            self.status_text.configure(text="Сервер працює")
-        else:
-            self.status_dot.configure(fg="#ee6870")
-            self.status_text.configure(text="Сервер зупинено")
-        self._update_url_label()
-        self.root.after(2500, self._refresh_status)
-
-    def _open_url(self):
-        import webbrowser
-        try:
-            host, port, _ = self._get_settings()
-            webbrowser.open(f"http://{host}:{port}")
-        except ValueError as exc:
-            messagebox.showerror("Перевірте адресу", str(exc), parent=self.root)
-
-    def run(self):
-        self.root.mainloop()
+    def open_folder(self, folder):
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        os.startfile(folder)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", required=True)
+    parser.add_argument("--config", help="без цього параметра сервер працює просто з папки програми")
     args = parser.parse_args()
-    ServerManager(args.config).run()
+    config = Path(args.config) if args.config else PROGRAM_DIR / "config.json"
+    if not args.config and not config.is_file():
+        create_local_config(config)
+    try:
+        ServerManager(config).root.mainloop()
+    except Exception as exc:
+        messagebox.showerror("RentalDesk", str(exc))
+        raise
 
 
 if __name__ == "__main__":
