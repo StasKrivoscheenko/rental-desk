@@ -6,8 +6,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import threading
 import zipfile
 from contextlib import closing
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -91,6 +93,52 @@ class ServerAdminTest(unittest.TestCase):
         self.assertEqual(admin.status(), ("running", "9.1.0"))
         self.assertFalse((self.program / "templates" / "obsolete.html").exists())
         self.assertEqual(self.sql("SELECT username FROM users"), [("admin",)])
+
+    def fake_github(self, version, archive):
+        """Локальний сервер із відповідями, які дає GitHub API."""
+        routes = {"/commits/main": b"abc123", "/contents/rentaldesk/version.py?ref=abc123": f'__version__ = "{version}"\n'.encode(),
+                  "/zipball/abc123": archive.read_bytes() if archive else None}
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = routes.get(self.path)
+                self.send_response(200 if body else 404)
+                self.end_headers()
+                self.wfile.write(body or b"")
+
+            def log_message(self, *args):
+                pass
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(setattr, server_admin, "REPOSITORY", server_admin.REPOSITORY)
+        server_admin.REPOSITORY = f"http://127.0.0.1:{server.server_port}"
+
+    def test_online_update(self):
+        admin = self.admin
+        admin.start()
+        self.sql("INSERT INTO users(username,password_hash,role) VALUES('admin','x','admin')")
+        self.fake_github("9.10.0", self.package("online", "9.10.0", folder="Owner-rental-desk-abc123/"))
+        version, commit = admin.check_update()
+        self.assertEqual(version, "9.10.0")
+        self.assertEqual(admin.update_online(commit), "9.10.0")
+        self.assertEqual(admin.status(), ("running", "9.10.0"))
+        self.assertEqual(self.sql("SELECT username FROM users"), [("admin",)])
+        self.assertTrue(any("before_update" in path.name for path, *_ in admin.backups()))
+        self.assertIsNone(admin.check_update())  # та сама версія вже встановлена
+
+    def test_online_check_without_update(self):
+        self.fake_github("1.99.0", None)
+        self.assertIsNone(self.admin.check_update())  # старішу версію не пропонуємо
+        with self.assertRaisesRegex(RuntimeError, "404"):
+            self.admin.update_online("abc123")
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            server_admin.REPOSITORY = f"http://127.0.0.1:{probe.getsockname()[1]}"
+        with self.assertRaisesRegex(RuntimeError, "інтернет"):
+            self.admin.check_update()
+        self.assertEqual(server_admin.read_version(self.program), server_admin.read_version(ROOT))
 
     def test_broken_update_is_rolled_back(self):
         admin, version = self.admin, server_admin.read_version(ROOT)

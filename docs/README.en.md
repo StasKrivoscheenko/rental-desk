@@ -27,7 +27,7 @@ The panel controls the server without any commands. You can close it: the server
 - start, stop, restart and server status;
 - access from other computers on the network, address and port;
 - backups: create and restore;
-- program updates from a ZIP archive. The database is backed up first, and if the new version does not start, the previous one is put back;
+- program updates from GitHub with one button, or from a ZIP archive. The database is backed up first, and if the new version does not start, the previous one is put back;
 - a new password for a user who forgot theirs;
 - the server log.
 
@@ -41,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File .\install_server.ps1
 
 ### Updating an installed version
 
-In the panel, press **Update the program…** and choose the ZIP. If the installed version is older than 2.0, run `update_server.ps1` from the new version’s folder once, as administrator. `package_server.ps1` builds the update archive.
+In the panel, press **Check for updates**: if GitHub has a newer version, the panel downloads and installs it. Without internet, press **Update from a file…** and choose the ZIP. Versions are compared by the number in `rentaldesk/version.py`, so increase it with every release. If the installed version is older than 2.0, run `update_server.ps1` from the new version’s folder once, as administrator. `package_server.ps1` builds the update archive.
 
 ## Languages
 

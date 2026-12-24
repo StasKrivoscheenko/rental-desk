@@ -27,7 +27,7 @@ Panel ovládá server bez příkazů. Můžete ho zavřít, server poběží dá
 - spuštění, zastavení, restart a stav serveru;
 - přístup z jiných počítačů v síti, adresa a port;
 - zálohy: vytvoření a obnova;
-- aktualizace programu z archivu ZIP. Nejprve se zálohuje databáze, a pokud se nová verze nespustí, vrátí se předchozí;
+- aktualizace programu z GitHubu jedním tlačítkem nebo z archivu ZIP. Nejprve se zálohuje databáze, a pokud se nová verze nespustí, vrátí se předchozí;
 - nové heslo pro uživatele, který ho zapomněl;
 - protokol serveru.
 
@@ -41,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File .\install_server.ps1
 
 ### Aktualizace nainstalované verze
 
-V panelu stiskněte **Aktualizovat program…** a vyberte ZIP. Je-li nainstalovaná verze starší než 2.0, spusťte jednou jako správce `update_server.ps1` ze složky nové verze. Archiv vytvoří `package_server.ps1`.
+V panelu stiskněte **Zkontrolovat aktualizace**: je-li na GitHubu novější verze, panel ji sám stáhne a nainstaluje. Bez internetu stiskněte **Aktualizovat ze souboru…** a vyberte ZIP. Verze se porovnávají podle čísla v `rentaldesk/version.py`, proto je s každým vydáním zvyšte. Je-li nainstalovaná verze starší než 2.0, spusťte jednou jako správce `update_server.ps1` ze složky nové verze. Archiv vytvoří `package_server.ps1`.
 
 ## Jazyky
 

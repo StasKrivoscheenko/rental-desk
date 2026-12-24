@@ -18,7 +18,8 @@ import time
 import zipfile
 from contextlib import closing
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from werkzeug.security import generate_password_hash
 
@@ -40,10 +41,23 @@ REQUIRED_IN_PACKAGE = ("app.py", "run_server.py", "requirements.txt", "contract_
                        "server_admin.py", "rentaldesk/__init__.py", "rentaldesk/version.py", "templates/base.html", "static/style.css")
 
 
+REPOSITORY = "https://api.github.com/repos/StasKrivoscheenko/rental-desk"  # звідси панель бере оновлення, гілка main
+MAX_DOWNLOAD = 100_000_000
+
+
+def parse_version(text):
+    match = re.search(r'__version__ = "([^"]+)"', text)
+    return match[1] if match else "?"
+
+
 def read_version(folder):
     path = Path(folder) / "rentaldesk" / "version.py"
-    match = re.search(r'__version__ = "([^"]+)"', path.read_text(encoding="utf-8")) if path.is_file() else None
-    return match[1] if match else "?"
+    return parse_version(path.read_text(encoding="utf-8")) if path.is_file() else "?"
+
+
+def version_key(version):
+    """2.10.0 новіша за 2.9.0, тому порівнюємо числа, а не рядки."""
+    return tuple(int(number) for number in re.findall(r"\d+", version))
 
 
 def device_ip():
@@ -377,6 +391,32 @@ Get-NetFirewallRule -DisplayName 'RentalDesk TCP *' -ErrorAction SilentlyContinu
             if not was_running:
                 self.stop()
             return read_version(PROGRAM_DIR)
+
+    def github(self, path, accept="application/vnd.github+json"):
+        request = Request(REPOSITORY + path, headers={"Accept": accept, "User-Agent": "RentalDesk"})
+        try:
+            with urlopen(request, timeout=30) as response:
+                data = response.read(MAX_DOWNLOAD + 1)
+        except HTTPError as exc:
+            raise RuntimeError(self.t("GitHub відхилив запит (код {code}). Спробуйте пізніше або оновіть програму з файлу.", code=exc.code)) from exc
+        except OSError as exc:
+            raise RuntimeError(self.t("Не вдалося зв’язатися з GitHub. Перевірте інтернет.")) from exc
+        if len(data) > MAX_DOWNLOAD:
+            raise ValueError(self.t("Цей файл не схожий на пакет RentalDesk."))
+        return data
+
+    def check_update(self):
+        """(версія, коміт), якщо на GitHub новіша версія, інакше None. Коміт фіксує саме те, що побачить користувач."""
+        commit = self.github("/commits/main", "application/vnd.github.sha").decode().strip()
+        version = parse_version(self.github(f"/contents/rentaldesk/version.py?ref={commit}", "application/vnd.github.raw+json").decode("utf-8"))
+        return (version, commit) if version_key(version) > version_key(read_version(PROGRAM_DIR)) else None
+
+    def update_online(self, commit, progress=lambda text: None):
+        progress(self.t("Завантажую нову версію…"))
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as workspace:
+            archive = Path(workspace) / "update.zip"
+            archive.write_bytes(self.github(f"/zipball/{commit}"))
+            return self.update(archive, progress)
 
     # --- журнал ---------------------------------------------------------------------------
     def log_tail(self, lines=300):

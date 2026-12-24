@@ -27,7 +27,7 @@ Das Panel steuert den Server ohne Befehle. Sie können es schließen: Der Server
 - Start, Stopp, Neustart und Serverstatus;
 - Zugriff von anderen Computern im Netzwerk, Adresse und Port;
 - Sicherungen erstellen und wiederherstellen;
-- Programmaktualisierung aus einem ZIP-Archiv. Zuerst wird die Datenbank gesichert; startet die neue Version nicht, kommt die vorherige zurück;
+- Programmaktualisierung von GitHub mit einem Klick oder aus einem ZIP-Archiv. Zuerst wird die Datenbank gesichert; startet die neue Version nicht, kommt die vorherige zurück;
 - neues Passwort für Benutzer, die es vergessen haben;
 - Serverprotokoll.
 
@@ -41,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File .\install_server.ps1
 
 ### Installierte Version aktualisieren
 
-Klicken Sie im Panel auf **Programm aktualisieren…** und wählen Sie die ZIP-Datei. Ist die installierte Version älter als 2.0, führen Sie einmalig `update_server.ps1` aus dem Ordner der neuen Version als Administrator aus. Das Archiv erstellt `package_server.ps1`.
+Klicken Sie im Panel auf **Nach Updates suchen**: Gibt es auf GitHub eine neuere Version, lädt das Panel sie herunter und installiert sie. Ohne Internet klicken Sie auf **Aus Datei aktualisieren…** und wählen die ZIP-Datei. Verglichen wird die Nummer in `rentaldesk/version.py`; erhöhen Sie sie daher mit jeder Veröffentlichung. Ist die installierte Version älter als 2.0, führen Sie einmalig `update_server.ps1` aus dem Ordner der neuen Version als Administrator aus. Das Archiv erstellt `package_server.ps1`.
 
 ## Sprachen
 

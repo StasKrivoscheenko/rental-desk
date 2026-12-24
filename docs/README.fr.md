@@ -27,7 +27,7 @@ Le panneau pilote le serveur sans commandes. Vous pouvez le fermer : le serveur 
 - démarrage, arrêt, redémarrage et état du serveur ;
 - accès depuis les autres ordinateurs du réseau, adresse et port ;
 - sauvegardes : création et restauration ;
-- mise à jour du programme depuis une archive ZIP. La base est d’abord sauvegardée et, si la nouvelle version ne démarre pas, la précédente est rétablie ;
+- mise à jour du programme depuis GitHub en un clic ou depuis une archive ZIP. La base est d’abord sauvegardée et, si la nouvelle version ne démarre pas, la précédente est rétablie ;
 - nouveau mot de passe pour un utilisateur qui l’a oublié ;
 - journal du serveur.
 
@@ -41,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File .\install_server.ps1
 
 ### Mettre à jour une version installée
 
-Dans le panneau, cliquez sur **Mettre à jour le programme…** et choisissez le ZIP. Si la version installée est antérieure à la 2.0, lancez une fois `update_server.ps1` depuis le dossier de la nouvelle version, en tant qu’administrateur. L’archive est créée par `package_server.ps1`.
+Dans le panneau, cliquez sur **Rechercher les mises à jour** : si GitHub propose une version plus récente, le panneau la télécharge et l’installe. Sans internet, cliquez sur **Mettre à jour depuis un fichier…** et choisissez le ZIP. Les versions sont comparées d’après le numéro de `rentaldesk/version.py` ; augmentez-le à chaque publication. Si la version installée est antérieure à la 2.0, lancez une fois `update_server.ps1` depuis le dossier de la nouvelle version, en tant qu’administrateur. L’archive est créée par `package_server.ps1`.
 
 ## Langues
 

@@ -27,7 +27,7 @@ class ServerManager:
         self.root = tk.Tk()
         self.root.configure(bg=BG)
         self.root.geometry("860x680")
-        self.root.minsize(760, 600)
+        self.root.minsize(830, 640)
         self.results = queue.Queue()
         self.busy = False
         self.state = "checking"
@@ -158,11 +158,14 @@ class ServerManager:
         card = self.card(self.content, self.t("Обслуговування"))
         row = tk.Frame(card, bg=CARD)
         row.pack(fill="x")
-        self.button(row, self.t("Створити копію бази"), self.create_backup).pack(side="left", padx=(0, 8))
-        self.button(row, self.t("Оновити програму…"), self.choose_update).pack(side="left")
+        self.button(row, self.t("Створити копію бази"), self.create_backup).pack(side="left", padx=(0, 12))
         copies = self.admin.backups()
         last = datetime.fromtimestamp(copies[0][1]).strftime("%d.%m.%Y %H:%M") if copies else self.t("ще немає")
-        self.label(card, self.t("Остання копія: {date}", date=last), 9, MUTED).pack(anchor="w", pady=(10, 0))
+        self.label(row, self.t("Остання копія: {date}", date=last), 9, MUTED).pack(side="left")
+        row = tk.Frame(card, bg=CARD)
+        row.pack(fill="x", pady=(8, 0))
+        self.button(row, self.t("Перевірити оновлення"), self.check_update).pack(side="left", padx=(0, 8))
+        self.button(row, self.t("Оновити з файлу…"), self.choose_update).pack(side="left")
         self.show_state()
 
     def show_state(self):
@@ -363,6 +366,22 @@ class ServerManager:
         elif self.confirm(self.t("Відновити базу?"), self.t("Поточні дані буде замінено вибраною копією. Перед цим програма збереже їх окремою копією, а всі користувачі вийдуть із системи.")):
             self.run(lambda: self.admin.restore_backup(chosen[0]), self.t("Базу відновлено."))
 
+    def check_update(self):
+        found = []  # результат потрібен і рядку стану, і наступному кроку
+
+        def done(update):
+            found.append(update)
+            if update:
+                return self.t("Доступна версія {version}.", version=update[0])
+            return self.t("Встановлено останню версію: {version}.", version=read_version(PROGRAM_DIR))
+
+        def offer():
+            if found[0]:
+                version, commit = found[0]
+                versions = self.t("Зараз: {current}. На GitHub: {new}.", current=read_version(PROGRAM_DIR), new=version)
+                self.offer_update(versions, lambda progress: self.admin.update_online(commit, progress))
+        self.run(self.admin.check_update, done, offer)
+
     def choose_update(self):
         source = filedialog.askopenfilename(parent=self.root, title=self.t("Виберіть архів із новою версією"), filetypes=[("ZIP", "*.zip")])
         if source:
@@ -370,10 +389,14 @@ class ServerManager:
 
     def confirm_update(self, source):
         current, new = read_version(PROGRAM_DIR), self.admin.package_version(source)
-        text = self.t("Зараз: {current}. В архіві: {new}.", current=current, new=new) + "\n\n" + self.t("Файли програми буде замінено, база та налаштування залишаться. Якщо нова версія не запуститься, програма поверне поточну. Вибирайте лише архів, якому довіряєте.")
+        self.offer_update(self.t("Зараз: {current}. В архіві: {new}.", current=current, new=new) + " " + self.t("Вибирайте лише архів, якому довіряєте."),
+                          lambda progress: self.admin.update(source, progress))
+
+    def offer_update(self, versions, update):
+        text = versions + "\n\n" + self.t("Файли програми буде замінено, база та налаштування залишаться. Сайт ненадовго зупиниться. Якщо нова версія не запуститься, програма поверне поточну.")
         if self.confirm(self.t("Оновити програму?"), text):
             progress = lambda message: self.results.put(lambda: self.say(message))
-            self.run(lambda: self.admin.update(source, progress), lambda version: self.t("Програму оновлено до версії {version}.", version=version),
+            self.run(lambda: update(progress), lambda version: self.t("Програму оновлено до версії {version}.", version=version),
                      lambda: messagebox.showinfo("RentalDesk", self.t("Готово. Закрийте панель і відкрийте її знову, щоб оновилася й вона."), parent=self.root))
 
     def save_settings(self):
